@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Search, User, Heart, ShoppingBag } from 'lucide-react';
+import { Search, User, Heart, ShoppingBag, Sparkles } from 'lucide-react';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
@@ -82,6 +82,16 @@ export default function Header() {
 
             {/* Right: Functional Action Icons */}
             <div className="flex items-center justify-end space-x-0.5 xs:space-x-1 sm:space-x-1.5 shrink-0">
+              {/* AI Stylist Pill CTA */}
+              <Link
+                to="/ai-stylist"
+                className="inline-flex items-center gap-1.5 px-2.5 sm:px-3.5 py-1.5 rounded-full border border-[#EDE4E6] bg-white/90 hover:bg-[#F8EEF0] hover:border-[#E85D75] text-[#1E1A1D] hover:text-[#E85D75] text-[11px] sm:text-xs font-semibold uppercase tracking-wider transition-all duration-200 shadow-2xs group mr-0.5"
+                title="Launch AI Nail Stylist"
+              >
+                <Sparkles className="w-3.5 h-3.5 text-[#E85D75] group-hover:rotate-12 transition-transform" />
+                <span className="hidden xs:inline">AI Stylist</span>
+              </Link>
+
               {/* Search Icon */}
               <button
                 onClick={() => setIsSearchOpen(true)}

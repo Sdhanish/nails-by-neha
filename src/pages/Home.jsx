@@ -1,8 +1,9 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import { ArrowRight } from 'lucide-react';
 import { BRAND_CONFIG } from '../config/brand';
 import { getBestsellers } from '../data/products';
+import { useProducts } from '../context/ProductContext';
 import ImageWithFallback from '../components/common/ImageWithFallback';
 import ScrollReveal from '../components/common/ScrollReveal';
 import HeroSlider from '../components/sliders/HeroSlider';
@@ -12,9 +13,14 @@ import BestSellersSlider from '../components/sliders/BestSellersSlider';
 import ReviewsSlider from '../components/sliders/ReviewsSlider';
 import InstagramSlider from '../components/sliders/InstagramSlider';
 import WavyBrandStoryBanner from '../components/home/WavyBrandStoryBanner';
+import AiStylistPromo from '../components/home/AiStylistPromo';
 
 export default function Home() {
-  const bestsellers = getBestsellers();
+  const { products } = useProducts();
+  const bestsellers = useMemo(() => {
+    const list = products.filter((p) => p.isBestseller && p.status === 'Active');
+    return list.length > 0 ? list : getBestsellers();
+  }, [products]);
 
   return (
     <div className="space-y-14 sm:space-y-20 lg:space-y-24 pb-20 overflow-hidden">
@@ -161,6 +167,9 @@ export default function Home() {
 
       {/* 2. STUDIO ARCHIVE — STATIC CATEGORY ROW */}
       <ProductMarchingMarquee />
+
+      {/* 2.5. AI NAIL STYLIST & 3D STUDIO FEATURE PROMOTIONAL SECTION */}
+      <AiStylistPromo />
 
       {/* 6. CUSTOMER REVIEWS SWIPER */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">

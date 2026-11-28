@@ -2,6 +2,7 @@ import React, { useState, useMemo } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
 import { getCategoryBySlug, CATEGORIES } from '../data/categories';
 import { getProductsByCategory } from '../data/products';
+import { useProducts } from '../context/ProductContext';
 import ProductCard from '../components/products/ProductCard';
 import Breadcrumbs from '../components/common/Breadcrumbs';
 import ImageWithFallback from '../components/common/ImageWithFallback';
@@ -16,7 +17,11 @@ export default function Category() {
     return <Navigate to="/shop" replace />;
   }
 
-  const allCategoryProducts = getProductsByCategory(category.slug);
+  const { products } = useProducts();
+  const allCategoryProducts = useMemo(() => {
+    const list = products.filter((p) => p.status === 'Active' && (p.category === category.slug || (p.categoryName && p.categoryName.toLowerCase() === category.name.toLowerCase())));
+    return list.length > 0 ? list : getProductsByCategory(category.slug);
+  }, [products, category]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedShape, setSelectedShape] = useState('all');

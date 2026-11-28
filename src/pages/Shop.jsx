@@ -1,6 +1,6 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { PRODUCTS } from '../data/products';
+import { useProducts } from '../context/ProductContext';
 import { CATEGORIES } from '../data/categories';
 import ProductCard from '../components/products/ProductCard';
 import Breadcrumbs from '../components/common/Breadcrumbs';
@@ -15,6 +15,7 @@ import {
 import { useWishlist } from '../context/WishlistContext';
 
 export default function Shop() {
+  const { products: PRODUCTS, loading: productsLoading } = useProducts();
   const [searchParams, setSearchParams] = useSearchParams();
   const { wishlist } = useWishlist();
 

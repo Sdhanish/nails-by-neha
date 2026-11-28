@@ -1,13 +1,13 @@
 import React, { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { Heart, Star, Eye, ShoppingBag, Check } from 'lucide-react';
+import { Heart, Star, Eye, ShoppingBag, Check, Sparkles } from 'lucide-react';
 import { useWishlist } from '../../context/WishlistContext';
 import { useCart } from '../../context/CartContext';
 import ImageWithFallback from '../common/ImageWithFallback';
 import QuickViewModal from './QuickViewModal';
 
-export default function ProductCard({ product }) {
+export default function ProductCard({ product, onTryDesign }) {
   const { isInWishlist, toggleWishlist } = useWishlist();
   const { addToCart } = useCart();
   const [isQuickViewOpen, setIsQuickViewOpen] = useState(false);
@@ -195,6 +195,21 @@ export default function ProductCard({ product }) {
               )}
             </button>
           </div>
+
+          {/* Optional Interactive "Try this design" button */}
+          {onTryDesign && (
+            <button
+              onClick={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                onTryDesign(product);
+              }}
+              className="w-full mt-2 py-2 px-3 rounded-xl bg-[#FAF7F5] hover:bg-[#8E3A59] text-[#2C272E] hover:text-white border border-[#EDE4E6] text-[11px] font-semibold transition-all duration-200 flex items-center justify-center gap-1.5 cursor-pointer shadow-2xs hover:shadow-xs group/try"
+            >
+              <Sparkles className="w-3.5 h-3.5 text-[#8E3A59] group-hover/try:text-white transition-colors" />
+              <span>Try on My Hand</span>
+            </button>
+          )}
         </div>
       </div>
 

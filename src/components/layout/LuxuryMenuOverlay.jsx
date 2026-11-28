@@ -10,6 +10,7 @@ import InstagramIcon from '../common/InstagramIcon';
 
 const ESSENTIAL_NAV_LINKS = [
   { label: 'home', path: '/' },
+  { label: 'ai stylist ✨', path: '/ai-stylist' },
   { label: 'shop all', path: '/shop' },
   { label: 'collections', path: '/shop?category=bundles' },
   { label: 'press-on nails', path: '/category/press-on-nails' },

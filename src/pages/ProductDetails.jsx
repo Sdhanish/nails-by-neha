@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
-import { getProductBySlug, PRODUCTS } from '../data/products';
+import { useProducts } from '../context/ProductContext';
 import { useCart } from '../context/CartContext';
 import { useWishlist } from '../context/WishlistContext';
 import Breadcrumbs from '../components/common/Breadcrumbs';
@@ -34,8 +34,43 @@ export default function ProductDetails() {
   const { addToCart } = useCart();
   const { isInWishlist, toggleWishlist } = useWishlist();
   const { addToast } = useToast();
+  const { products, getProductBySlug, loading } = useProducts();
 
   const product = getProductBySlug(slug);
+
+  // Active gallery image
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
+
+  // Variant selections
+  const [selectedShape, setSelectedShape] = useState('');
+  const [selectedLength, setSelectedLength] = useState('');
+  const [selectedFinish, setSelectedFinish] = useState('');
+  const [selectedSize, setSelectedSize] = useState('M');
+  const [quantity, setQuantity] = useState(1);
+  const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
+
+  // Accordion active state
+  const [openAccordion, setOpenAccordion] = useState('description');
+
+  // Reset variant options on slug or product change
+  useEffect(() => {
+    if (!product) return;
+    setActiveImageIndex(0);
+    setSelectedShape(product.shape || (product.availableShapes && product.availableShapes[0]) || '');
+    setSelectedLength(product.length || (product.availableLengths && product.availableLengths[0]) || '');
+    setSelectedFinish(product.finish || (product.availableFinishes && product.availableFinishes[0]) || '');
+    setSelectedSize((product.availableSizes && product.availableSizes[0]) || 'M');
+    setQuantity(1);
+  }, [slug, product]);
+
+  if (loading && !product) {
+    return (
+      <div className="max-w-7xl mx-auto px-4 py-20 text-center space-y-4">
+        <div className="w-8 h-8 border-2 border-[#8E3A59] border-t-transparent rounded-full animate-spin mx-auto" />
+        <p className="text-xs text-[#7A7279]">Loading Atelier Creation...</p>
+      </div>
+    );
+  }
 
   // Fallback if slug not found
   if (!product) {
@@ -52,38 +87,6 @@ export default function ProductDetails() {
       </div>
     );
   }
-
-  // Active gallery image
-  const [activeImageIndex, setActiveImageIndex] = useState(0);
-
-  // Variant selections
-  const [selectedShape, setSelectedShape] = useState(
-    product.shape || (product.availableShapes && product.availableShapes[0]) || ''
-  );
-  const [selectedLength, setSelectedLength] = useState(
-    product.length || (product.availableLengths && product.availableLengths[0]) || ''
-  );
-  const [selectedFinish, setSelectedFinish] = useState(
-    product.finish || (product.availableFinishes && product.availableFinishes[0]) || ''
-  );
-  const [selectedSize, setSelectedSize] = useState(
-    (product.availableSizes && product.availableSizes[0]) || 'M'
-  );
-  const [quantity, setQuantity] = useState(1);
-  const [isSizeGuideOpen, setIsSizeGuideOpen] = useState(false);
-
-  // Accordion active state
-  const [openAccordion, setOpenAccordion] = useState('description');
-
-  // Reset variant options on slug change
-  useEffect(() => {
-    setActiveImageIndex(0);
-    setSelectedShape(product.shape || (product.availableShapes && product.availableShapes[0]) || '');
-    setSelectedLength(product.length || (product.availableLengths && product.availableLengths[0]) || '');
-    setSelectedFinish(product.finish || (product.availableFinishes && product.availableFinishes[0]) || '');
-    setSelectedSize((product.availableSizes && product.availableSizes[0]) || 'M');
-    setQuantity(1);
-  }, [slug, product]);
 
   const isFavorited = isInWishlist(product.id);
   const discountPercent = product.originalPrice
@@ -110,8 +113,13 @@ export default function ProductDetails() {
     }
   };
 
+  // Safe images array
+  const displayImages = (product.images && product.images.length > 0)
+    ? product.images
+    : [product.image || '/images/placeholder.jpg'];
+
   // Related products
-  const relatedProducts = PRODUCTS.filter(
+  const relatedProducts = (products || []).filter(
     (p) => p.id !== product.id && (p.category === product.category || p.shape === product.shape)
   ).slice(0, 6);
 
@@ -141,7 +149,7 @@ export default function ProductDetails() {
               pagination={{ clickable: true }}
               className="aspect-square sm:aspect-4/3"
             >
-              {product.images.map((img, idx) => (
+              {displayImages.map((img, idx) => (
                 <SwiperSlide key={idx}>
                   <ImageWithFallback
                     src={img}
@@ -162,7 +170,7 @@ export default function ProductDetails() {
           <div className="hidden lg:flex gap-4">
             {/* Thumbnails Sidebar */}
             <div className="flex flex-col gap-3 w-20 shrink-0">
-              {product.images.map((img, idx) => (
+              {displayImages.map((img, idx) => (
                 <button
                   key={idx}
                   onClick={() => setActiveImageIndex(idx)}
@@ -184,7 +192,7 @@ export default function ProductDetails() {
             {/* Main Featured Image */}
             <div className="flex-1 aspect-4/5 rounded-3xl overflow-hidden border border-[#EDE4E6] bg-[#F8EEF0] relative shadow-xs">
               <ImageWithFallback
-                src={product.images[activeImageIndex]}
+                src={displayImages[activeImageIndex] || displayImages[0]}
                 alt={product.name}
                 className="w-full h-full object-cover transition-all duration-300"
               />
@@ -242,16 +250,16 @@ export default function ProductDetails() {
             {/* Pricing */}
             <div className="flex items-baseline gap-3 pt-3">
               <span className="font-serif text-3xl font-semibold text-[#1E1A1D]">
-                ₹{product.price}
+                ₹{Number(product.price).toLocaleString('en-IN')}
               </span>
               {product.originalPrice && product.originalPrice > product.price && (
                 <span className="text-sm text-[#6E6368] line-through">
-                  ₹{product.originalPrice}
+                  ₹{Number(product.originalPrice).toLocaleString('en-IN')}
                 </span>
               )}
               {discountPercent && (
                 <span className="text-xs font-semibold bg-[#E85D75]/10 text-[#E85D75] px-2.5 py-0.5 rounded-full">
-                  Save ₹{product.originalPrice - product.price}
+                  Save ₹{Number(product.originalPrice - product.price).toLocaleString('en-IN')}
                 </span>
               )}
             </div>

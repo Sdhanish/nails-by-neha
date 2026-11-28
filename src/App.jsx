@@ -4,19 +4,25 @@ import { ToastProvider } from './context/ToastContext';
 import { WishlistProvider } from './context/WishlistContext';
 import { CartProvider } from './context/CartContext';
 import { AuthProvider } from './context/AuthContext';
+import { ProductProvider } from './context/ProductContext';
+import { AdminAuthProvider } from './context/AdminAuthContext';
 import AppRoutes from './routes/AppRoutes';
 
 export default function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
-        <WishlistProvider>
-          <CartProvider>
-            <AuthProvider>
-              <AppRoutes />
-            </AuthProvider>
-          </CartProvider>
-        </WishlistProvider>
+        <AdminAuthProvider>
+          <ProductProvider>
+            <WishlistProvider>
+              <CartProvider>
+                <AuthProvider>
+                  <AppRoutes />
+                </AuthProvider>
+              </CartProvider>
+            </WishlistProvider>
+          </ProductProvider>
+        </AdminAuthProvider>
       </ToastProvider>
     </BrowserRouter>
   );
