@@ -1,4 +1,4 @@
-# MANI MUSE — Premium Press-On Nail Art & Luxury Nail-Care Storefront
+# Nails by Neha — Premium Press-On Nail Art & Luxury Nail-Care Storefront
 
 A complete, polished, responsive React e-commerce storefront for an original press-on nail art and nail-care brand built with **React**, **Vite**, **Tailwind CSS**, **React Router**, **Swiper.js**, **Framer Motion**, and **Lucide React**.
 
