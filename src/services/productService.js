@@ -51,120 +51,139 @@ export function mapDbProductToStorefront(row) {
   if (!row) return null;
 
   const images = (row.product_images || [])
-    .sort((a, b) => a.display_order - b.display_order)
-    .map((img) => img.image_url);
+    .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+    .map((img) => img.image_url)
+    .filter(Boolean);
 
-  // If no images joined or empty array, provide fallback
-  const finalImages = images.length > 0 ? images : [
-    'https://images.unsplash.com/photo-1632345031435-8727f6897d53?auto=format&fit=crop&w=1000&q=80',
-  ];
+  const allVariants = row.product_variants || [];
+  const variants = allVariants.filter((v) => v.is_active !== false);
+  const inventoryRows = Array.isArray(row.inventory) ? row.inventory : row.inventory ? [row.inventory] : [];
+  const totalStock =
+    inventoryRows.length > 0
+      ? inventoryRows.reduce(
+          (sum, inv) =>
+            sum + Math.max(0, Number(inv.available_quantity ?? (inv.stock_quantity ?? 0) - (inv.reserved_quantity ?? 0))),
+          0
+        )
+      : null;
+  const lowStockThreshold = inventoryRows[0]?.low_stock_threshold ?? 5;
+  const reservedQuantity = inventoryRows.reduce((sum, inv) => sum + Number(inv.reserved_quantity ?? 0), 0);
 
-  const variants = row.product_variants || [];
-  const inventoryRow = Array.isArray(row.inventory) ? row.inventory[0] : row.inventory;
-  const stock = inventoryRow ? inventoryRow.stock_quantity : (row.stock ?? 20);
+  const regularPrice = Number(row.regular_price);
+  const hasRealSale = row.sale_price !== null && row.sale_price !== undefined && Number(row.sale_price) < regularPrice;
+  const price = hasRealSale ? Number(row.sale_price) : regularPrice;
+  const originalPrice = hasRealSale ? regularPrice : null;
+
+  const availableSizes = [...new Set(variants.map((v) => v.size).filter(Boolean))];
+  const availableShapes = [...new Set([row.shape, ...variants.map((v) => v.shape)].filter(Boolean))];
+  const availableLengths = [...new Set([row.length, ...variants.map((v) => v.length)].filter(Boolean))];
 
   return {
     id: row.id,
     name: row.name,
     slug: row.slug,
-    sku: row.sku || `NLN-${row.slug.toUpperCase()}`,
-    category: row.category?.slug || (typeof row.category === 'string' ? row.category : 'press-on-nails'),
-    categoryName: row.category?.name || 'Press-On Nails',
+    sku: row.sku || '',
+    category: row.category?.slug || '',
+    categoryName: row.category?.name || '',
     categoryId: row.category_id,
+    collection: row.collection?.slug || '',
+    collectionName: row.collection?.name || '',
     collectionId: row.collection_id,
-    price: row.sale_price ? Number(row.sale_price) : Number(row.regular_price),
-    originalPrice: row.sale_price ? Number(row.regular_price) : null,
-    regularPrice: Number(row.regular_price),
-    salePrice: row.sale_price ? Number(row.sale_price) : null,
-    stock: stock,
+    price,
+    originalPrice,
+    regularPrice,
+    salePrice: hasRealSale ? Number(row.sale_price) : null,
+    stock: totalStock,
+    reservedQuantity,
+    lowStockThreshold,
+    inStock: totalStock === null ? true : totalStock > 0,
     status: row.status || 'Active',
-    shape: row.shape || 'Almond',
-    length: row.length || 'Medium',
-    finish: row.finish || 'Glossy',
-    occasion: row.occasion || 'Everyday',
+    shape: row.shape || '',
+    length: row.length || '',
+    finish: row.finish || '',
+    occasion: row.occasion || '',
+    availableSizes,
+    availableShapes,
+    availableLengths,
+    availableFinishes: row.finish ? [row.finish] : [],
     isFeatured: Boolean(row.is_featured),
     isBestseller: Boolean(row.is_bestseller),
     isNew: Boolean(row.is_new),
-    rating: row.rating || 4.9,
-    reviewCount: row.review_count || 120,
-    tags: row.tags || [],
+    // dhanish — 30-12-2026: Never fabricate ratings or review counts when no reviews table/data exists
+    rating: null,
+    reviewCount: 0,
+    tags: Array.isArray(row.tags) ? row.tags : [],
     shortDescription: row.short_description || '',
     description: row.description || '',
-    images: finalImages,
+    images,
     productImages: row.product_images || [],
-    variants: variants,
-    whatsIncluded: row.whats_included || [
-      '30 handcrafted press-on nails in 15 custom-moulded sizes',
-      '1 luxury mini dual-grit glass nail file',
-      '1 precision angled wooden cuticle pusher',
-      '2 prep alcohol cleansing wipes',
-      '48 ultra-hold waterproof jelly adhesive tabs',
-      '1 gentle salon-grade nail bond adhesive (2g)',
-    ],
-    applicationTips: row.application_tips || 'Push back cuticles, lightly buff natural nail surface, wipe with prep pad, press firmly for 30s.',
-    removalTips: row.removal_tips || 'Soak in warm water with olive oil for 10-15 minutes. Gently rock side to side.',
+    variants,
+    allVariants,
+    whatsIncluded: Array.isArray(row.whats_included) ? row.whats_included : [],
+    applicationTips: row.application_tips || '',
+    removalTips: row.removal_tips || '',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
 }
 
 /**
- * Fetch products list
+ * Fetch products list from Supabase (authoritative when configured)
  * @param {Object} options { status, category, shape, search, sort, isAdmin }
  */
 export async function getProducts(options = {}) {
   const { status, category, shape, search, sort = 'featured', isAdmin = false } = options;
 
   if (isSupabaseConfigured()) {
-    try {
-      let query = supabase
-        .from('products')
-        .select(`
-          *,
-          category:categories(id, name, slug),
-          collection:collections(id, name, slug),
-          product_images(*),
-          product_variants(*),
-          inventory(*)
-        `);
+    let query = supabase
+      .from('products')
+      .select(`
+        id, name, slug, sku, short_description, description,
+        regular_price, sale_price, category_id, collection_id,
+        shape, length, finish, occasion, status,
+        is_featured, is_bestseller, is_new, whats_included,
+        application_tips, removal_tips, tags, created_at, updated_at,
+        category:categories(id, name, slug),
+        collection:collections(id, name, slug),
+        product_images(id, image_url, alt_text, display_order, is_primary),
+        product_variants(id, variant_name, sku, size, shape, length, price_override, is_active),
+        inventory(id, variant_id, stock_quantity, reserved_quantity, available_quantity, low_stock_threshold)
+      `);
 
-      // Public storefront can only query Active products
-      if (!isAdmin) {
-        query = query.eq('status', 'Active');
-      } else if (status && status !== 'all') {
-        query = query.eq('status', status);
-      }
-
-      if (category && category !== 'all') {
-        query = query.eq('category.slug', category);
-      }
-
-      if (shape && shape !== 'all') {
-        query = query.eq('shape', shape);
-      }
-
-      if (search) {
-        query = query.ilike('name', `%${search}%`);
-      }
-
-      // Sorting
-      if (sort === 'price-low') {
-        query = query.order('regular_price', { ascending: true });
-      } else if (sort === 'price-high') {
-        query = query.order('regular_price', { ascending: false });
-      } else if (sort === 'newest') {
-        query = query.order('created_at', { ascending: false });
-      } else {
-        query = query.order('is_featured', { ascending: false }).order('created_at', { ascending: false });
-      }
-
-      const { data, error } = await query;
-      if (error) throw error;
-
-      return (data || []).map(mapDbProductToStorefront);
-    } catch (err) {
-      console.warn('[productService.getProducts] Supabase query failed, falling back to local store:', err);
+    if (!isAdmin) {
+      query = query.eq('status', 'Active');
+    } else if (status && status !== 'all') {
+      query = query.eq('status', status);
     }
+
+    if (category && category !== 'all') {
+      query = query.eq('category.slug', category);
+    }
+
+    if (shape && shape !== 'all') {
+      query = query.eq('shape', shape);
+    }
+
+    if (search) {
+      query = query.ilike('name', `%${search}%`);
+    }
+
+    if (sort === 'price-low') {
+      query = query.order('regular_price', { ascending: true });
+    } else if (sort === 'price-high') {
+      query = query.order('regular_price', { ascending: false });
+    } else if (sort === 'newest') {
+      query = query.order('created_at', { ascending: false });
+    } else {
+      query = query.order('is_featured', { ascending: false }).order('created_at', { ascending: false });
+    }
+
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(error.message || 'Unable to load products from database.');
+    }
+
+    return (data || []).map(mapDbProductToStorefront);
   }
 
   // Local fallback
@@ -197,26 +216,27 @@ export async function getProducts(options = {}) {
  */
 export async function getProductBySlug(slug) {
   if (isSupabaseConfigured()) {
-    try {
-      const { data, error } = await supabase
-        .from('products')
-        .select(`
-          *,
-          category:categories(id, name, slug),
-          collection:collections(id, name, slug),
-          product_images(*),
-          product_variants(*),
-          inventory(*)
-        `)
-        .eq('slug', slug)
-        .single();
+    const { data, error } = await supabase
+      .from('products')
+      .select(`
+        id, name, slug, sku, short_description, description,
+        regular_price, sale_price, category_id, collection_id,
+        shape, length, finish, occasion, status,
+        is_featured, is_bestseller, is_new, whats_included,
+        application_tips, removal_tips, tags, created_at, updated_at,
+        category:categories(id, name, slug),
+        collection:collections(id, name, slug),
+        product_images(id, image_url, alt_text, display_order, is_primary),
+        product_variants(id, variant_name, sku, size, shape, length, price_override, is_active),
+        inventory(id, variant_id, stock_quantity, reserved_quantity, available_quantity, low_stock_threshold)
+      `)
+      .eq('slug', slug)
+      .maybeSingle();
 
-      if (!error && data) {
-        return mapDbProductToStorefront(data);
-      }
-    } catch (err) {
-      console.warn('[productService.getProductBySlug] Supabase query failed:', err);
+    if (error) {
+      throw new Error(error.message || 'Unable to load product details.');
     }
+    return data ? mapDbProductToStorefront(data) : null;
   }
 
   const items = getLocalProducts();
@@ -225,10 +245,16 @@ export async function getProductBySlug(slug) {
 
 /**
  * Create a new product (Admin)
+ * dhanish — 30-12-2026: Supports full schema fields, per-image alt text,
+ * multiple product variants, and atomic adjust_inventory RPC for initial stock.
  */
 export async function createProduct(productData) {
-  const slug = productData.slug || productData.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '');
-  const sku = productData.sku || `NLN-${slug.toUpperCase()}-${Math.floor(100 + Math.random() * 900)}`;
+  const slug =
+    (productData.slug || productData.name || '')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+  const sku = productData.sku?.trim() || `NLN-${slug.toUpperCase().slice(0, 12)}-${Math.floor(100 + Math.random() * 900)}`;
 
   if (isSupabaseConfigured()) {
     try {
@@ -236,23 +262,30 @@ export async function createProduct(productData) {
       const { data: prodRow, error: prodErr } = await supabase
         .from('products')
         .insert({
-          name: productData.name,
-          slug: slug,
-          sku: sku,
-          short_description: productData.shortDescription,
-          description: productData.description,
-          regular_price: productData.regularPrice,
-          sale_price: productData.salePrice || null,
+          name: productData.name.trim(),
+          slug,
+          sku,
+          short_description: productData.shortDescription?.trim() || null,
+          description: productData.description?.trim() || null,
+          regular_price: Number(productData.regularPrice),
+          sale_price:
+            productData.salePrice !== '' && productData.salePrice !== null && productData.salePrice !== undefined
+              ? Number(productData.salePrice)
+              : null,
           category_id: productData.categoryId || null,
           collection_id: productData.collectionId || null,
           shape: productData.shape || 'Almond',
           length: productData.length || 'Medium',
           finish: productData.finish || 'Glossy',
           occasion: productData.occasion || 'Everyday',
-          status: productData.status || 'Active',
+          status: productData.status || 'Draft',
           is_featured: Boolean(productData.isFeatured),
           is_bestseller: Boolean(productData.isBestseller),
-          tags: productData.tags || [],
+          is_new: Boolean(productData.isNew),
+          application_tips: productData.applicationTips?.trim() || null,
+          removal_tips: productData.removalTips?.trim() || null,
+          whats_included: Array.isArray(productData.whatsIncluded) ? productData.whatsIncluded : [],
+          tags: Array.isArray(productData.tags) ? productData.tags : [],
         })
         .select()
         .single();
@@ -261,45 +294,73 @@ export async function createProduct(productData) {
 
       const newId = prodRow.id;
 
-      // 2. Insert Images
-      if (productData.images && productData.images.length > 0) {
+      // 2. Insert Images (preserving alt_text, display_order, is_primary, cloudinary_public_id)
+      if (Array.isArray(productData.images) && productData.images.length > 0) {
         const imageRows = productData.images.map((img, idx) => ({
           product_id: newId,
           image_url: typeof img === 'string' ? img : img.url,
-          cloudinary_public_id: typeof img === 'object' ? img.publicId : null,
-          alt_text: `${productData.name} - image ${idx + 1}`,
+          cloudinary_public_id: typeof img === 'object' ? (img.publicId || img.cloudinary_public_id || null) : null,
+          alt_text:
+            (typeof img === 'object' && (img.altText || img.alt_text)?.trim()) ||
+            `${productData.name.trim()} - image ${idx + 1}`,
           display_order: idx,
-          is_primary: idx === (productData.primaryImageIndex || 0),
+          is_primary: idx === (productData.primaryImageIndex ?? 0),
         }));
 
-        await supabase.from('product_images').insert(imageRows);
+        const { error: imgErr } = await supabase.from('product_images').insert(imageRows);
+        if (imgErr) throw imgErr;
       }
 
-      // 3. Insert Initial Inventory Record
-      const initialStock = Number(productData.initialStock ?? 25);
-      await supabase.from('inventory').insert({
-        product_id: newId,
-        stock_quantity: initialStock,
-        low_stock_threshold: Number(productData.lowStockThreshold ?? 5),
-      });
-
-      // 4. Log initial inventory movement
-      if (initialStock > 0) {
-        const { data: invRow } = await supabase.from('inventory').select('id').eq('product_id', newId).single();
-        if (invRow) {
-          await supabase.from('inventory_movements').insert({
-            inventory_id: invRow.id,
+      // 3. Insert Product Variants (if provided)
+      if (Array.isArray(productData.variants) && productData.variants.length > 0) {
+        const variantRows = productData.variants
+          .filter((v) => v.variantName?.trim() && v.size?.trim())
+          .map((v) => ({
             product_id: newId,
-            previous_quantity: 0,
-            change_quantity: initialStock,
-            new_quantity: initialStock,
-            movement_type: 'stock_added',
-            reason: 'Initial product creation inventory',
-          });
+            variant_name: v.variantName.trim(),
+            sku: v.sku?.trim() || null,
+            size: v.size.trim(),
+            shape: v.shape?.trim() || null,
+            length: v.length?.trim() || null,
+            price_override:
+              v.priceOverride !== '' && v.priceOverride !== null && v.priceOverride !== undefined
+                ? Number(v.priceOverride)
+                : null,
+            is_active: v.isActive !== false,
+          }));
+
+        if (variantRows.length > 0) {
+          const { error: varErr } = await supabase.from('product_variants').insert(variantRows);
+          if (varErr) throw varErr;
         }
       }
 
-      // Return fully hydrated product
+      // 4. Create base Inventory row at 0, then apply initialStock via atomic adjust_inventory RPC
+      const initialStock = Math.max(0, parseInt(productData.initialStock ?? 0, 10) || 0);
+      const lowStockThreshold = Math.max(0, parseInt(productData.lowStockThreshold ?? 5, 10) || 5);
+
+      const { data: invRow, error: invErr } = await supabase
+        .from('inventory')
+        .insert({
+          product_id: newId,
+          stock_quantity: 0,
+          low_stock_threshold: lowStockThreshold,
+        })
+        .select('id')
+        .single();
+
+      if (invErr) throw invErr;
+
+      if (initialStock > 0 && invRow?.id) {
+        const { error: rpcErr } = await supabase.rpc('adjust_inventory', {
+          p_inventory_id: invRow.id,
+          p_quantity_change: initialStock,
+          p_movement_type: 'stock_added',
+          p_reason: 'Initial product creation inventory',
+        });
+        if (rpcErr) throw rpcErr;
+      }
+
       return await getProductBySlug(slug);
     } catch (err) {
       console.error('[productService.createProduct] Supabase error:', err);
@@ -349,6 +410,8 @@ export async function createProduct(productData) {
 
 /**
  * Update an existing product (Admin)
+ * dhanish — 30-12-2026: Persists all schema columns, gallery alt text/order,
+ * and product variants cleanly with full Supabase error checking.
  */
 export async function updateProduct(id, updates) {
   if (isSupabaseConfigured()) {
@@ -357,39 +420,113 @@ export async function updateProduct(id, updates) {
         updated_at: new Date().toISOString(),
       };
 
-      if (updates.name !== undefined) dbUpdates.name = updates.name;
-      if (updates.slug !== undefined) dbUpdates.slug = updates.slug;
-      if (updates.sku !== undefined) dbUpdates.sku = updates.sku;
-      if (updates.shortDescription !== undefined) dbUpdates.short_description = updates.shortDescription;
-      if (updates.description !== undefined) dbUpdates.description = updates.description;
-      if (updates.regularPrice !== undefined) dbUpdates.regular_price = updates.regularPrice;
-      if (updates.salePrice !== undefined) dbUpdates.sale_price = updates.salePrice || null;
-      if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId;
+      if (updates.name !== undefined) dbUpdates.name = updates.name.trim();
+      if (updates.slug !== undefined) dbUpdates.slug = updates.slug.trim();
+      if (updates.sku !== undefined) dbUpdates.sku = updates.sku?.trim() || null;
+      if (updates.shortDescription !== undefined) dbUpdates.short_description = updates.shortDescription?.trim() || null;
+      if (updates.description !== undefined) dbUpdates.description = updates.description?.trim() || null;
+      if (updates.regularPrice !== undefined) dbUpdates.regular_price = Number(updates.regularPrice);
+      if (updates.salePrice !== undefined) {
+        dbUpdates.sale_price =
+          updates.salePrice !== '' && updates.salePrice !== null ? Number(updates.salePrice) : null;
+      }
+      if (updates.categoryId !== undefined) dbUpdates.category_id = updates.categoryId || null;
+      if (updates.collectionId !== undefined) dbUpdates.collection_id = updates.collectionId || null;
       if (updates.shape !== undefined) dbUpdates.shape = updates.shape;
       if (updates.length !== undefined) dbUpdates.length = updates.length;
       if (updates.finish !== undefined) dbUpdates.finish = updates.finish;
+      if (updates.occasion !== undefined) dbUpdates.occasion = updates.occasion || 'Everyday';
       if (updates.status !== undefined) dbUpdates.status = updates.status;
-      if (updates.isFeatured !== undefined) dbUpdates.is_featured = updates.isFeatured;
-      if (updates.isBestseller !== undefined) dbUpdates.is_bestseller = updates.isBestseller;
+      if (updates.isFeatured !== undefined) dbUpdates.is_featured = Boolean(updates.isFeatured);
+      if (updates.isBestseller !== undefined) dbUpdates.is_bestseller = Boolean(updates.isBestseller);
+      if (updates.isNew !== undefined) dbUpdates.is_new = Boolean(updates.isNew);
+      if (updates.applicationTips !== undefined) dbUpdates.application_tips = updates.applicationTips?.trim() || null;
+      if (updates.removalTips !== undefined) dbUpdates.removal_tips = updates.removalTips?.trim() || null;
+      if (updates.whatsIncluded !== undefined) dbUpdates.whats_included = updates.whatsIncluded;
+      if (updates.tags !== undefined) dbUpdates.tags = updates.tags;
 
       const { error: prodErr } = await supabase.from('products').update(dbUpdates).eq('id', id);
       if (prodErr) throw prodErr;
 
       // Update images if provided
-      if (updates.images) {
-        // Delete existing image records
-        await supabase.from('product_images').delete().eq('product_id', id);
+      if (Array.isArray(updates.images)) {
+        const { error: delImgErr } = await supabase.from('product_images').delete().eq('product_id', id);
+        if (delImgErr) throw delImgErr;
 
-        const imageRows = updates.images.map((img, idx) => ({
-          product_id: id,
-          image_url: typeof img === 'string' ? img : img.url,
-          cloudinary_public_id: typeof img === 'object' ? img.publicId : null,
-          alt_text: `${updates.name || 'Product'} image ${idx + 1}`,
-          display_order: idx,
-          is_primary: idx === (updates.primaryImageIndex || 0),
-        }));
+        if (updates.images.length > 0) {
+          const imageRows = updates.images.map((img, idx) => ({
+            product_id: id,
+            image_url: typeof img === 'string' ? img : img.url,
+            cloudinary_public_id: typeof img === 'object' ? (img.publicId || img.cloudinary_public_id || null) : null,
+            alt_text:
+              (typeof img === 'object' && (img.altText || img.alt_text)?.trim()) ||
+              `${updates.name || 'Product'} - image ${idx + 1}`,
+            display_order: idx,
+            is_primary: idx === (updates.primaryImageIndex ?? 0),
+          }));
 
-        await supabase.from('product_images').insert(imageRows);
+          const { error: insImgErr } = await supabase.from('product_images').insert(imageRows);
+          if (insImgErr) throw insImgErr;
+        }
+      }
+
+      // Sync product variants if provided (preserves existing variant IDs for FK integrity)
+      if (Array.isArray(updates.variants)) {
+        const { data: existingVars, error: fetchVarErr } = await supabase
+          .from('product_variants')
+          .select('id')
+          .eq('product_id', id);
+        if (fetchVarErr) throw fetchVarErr;
+
+        const existingIds = new Set((existingVars || []).map((v) => v.id));
+        const incomingWithIds = updates.variants.filter((v) => v.id && existingIds.has(v.id));
+        const keepIds = new Set(incomingWithIds.map((v) => v.id));
+
+        const idsToDelete = [...existingIds].filter((existingId) => !keepIds.has(existingId));
+        if (idsToDelete.length > 0) {
+          const { error: delVarErr } = await supabase.from('product_variants').delete().in('id', idsToDelete);
+          if (delVarErr) throw delVarErr;
+        }
+
+        for (const v of incomingWithIds) {
+          const { error: updVarErr } = await supabase
+            .from('product_variants')
+            .update({
+              variant_name: v.variantName.trim(),
+              sku: v.sku?.trim() || null,
+              size: v.size.trim(),
+              shape: v.shape?.trim() || null,
+              length: v.length?.trim() || null,
+              price_override:
+                v.priceOverride !== '' && v.priceOverride !== null && v.priceOverride !== undefined
+                  ? Number(v.priceOverride)
+                  : null,
+              is_active: v.isActive !== false,
+            })
+            .eq('id', v.id);
+          if (updVarErr) throw updVarErr;
+        }
+
+        const newVars = updates.variants
+          .filter((v) => !v.id && v.variantName?.trim() && v.size?.trim())
+          .map((v) => ({
+            product_id: id,
+            variant_name: v.variantName.trim(),
+            sku: v.sku?.trim() || null,
+            size: v.size.trim(),
+            shape: v.shape?.trim() || null,
+            length: v.length?.trim() || null,
+            price_override:
+              v.priceOverride !== '' && v.priceOverride !== null && v.priceOverride !== undefined
+                ? Number(v.priceOverride)
+                : null,
+            is_active: v.isActive !== false,
+          }));
+
+        if (newVars.length > 0) {
+          const { error: insVarErr } = await supabase.from('product_variants').insert(newVars);
+          if (insVarErr) throw insVarErr;
+        }
       }
 
       return true;
@@ -445,19 +582,39 @@ export async function deleteProduct(id) {
 }
 
 /**
- * Fetch Categories
+ * Fetch Categories from Supabase (returns real DB rows; empty array if none published)
  */
 export async function getCategories() {
   if (isSupabaseConfigured()) {
-    try {
-      const { data, error } = await supabase
-        .from('categories')
-        .select('*')
-        .order('display_order', { ascending: true });
-      if (!error && data && data.length > 0) return data;
-    } catch (err) {
-      console.warn('[getCategories] Supabase query failed:', err);
+    const { data, error } = await supabase
+      .from('categories')
+      .select('id, name, slug, description, image_url, display_order, is_active')
+      .eq('is_active', true)
+      .order('display_order', { ascending: true });
+
+    if (error) {
+      throw new Error(error.message || 'Unable to load categories.');
     }
+    return data || [];
   }
   return INITIAL_CATEGORIES;
+}
+
+/**
+ * Fetch Collections from Supabase (returns real DB rows; empty array if none published)
+ */
+export async function getCollections() {
+  if (isSupabaseConfigured()) {
+    const { data, error } = await supabase
+      .from('collections')
+      .select('id, name, slug, description, image_url, display_order, is_active')
+      .eq('is_active', true)
+      .order('display_order', { ascending: true });
+
+    if (error) {
+      throw new Error(error.message || 'Unable to load collections.');
+    }
+    return data || [];
+  }
+  return [];
 }

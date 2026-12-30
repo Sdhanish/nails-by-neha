@@ -17,17 +17,16 @@ import {
 import { BRAND_CONFIG } from '../config/brand';
 
 export default function Account() {
-  const { user, logout, orders } = useAuth();
+  const { user, logout, orders, profileMissing, refreshProfile } = useAuth();
   const { wishlistCount } = useWishlist();
   const navigate = useNavigate();
 
-  // If not logged in, show guest prompt or login button
   if (!user) {
     return (
       <div className="max-w-xl mx-auto px-4 py-20 text-center space-y-4">
         <h2 className="font-serif text-3xl text-[#1E1A1D]">Please Sign In</h2>
         <p className="text-xs text-[#6E6368]">
-          Sign in to your demo account to access your orders and profile.
+          Sign in to access your orders, appointments, and saved profile.
         </p>
         <Link
           to="/login"
@@ -39,20 +38,35 @@ export default function Account() {
     );
   }
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/');
   };
+
+  const displayInitial = (user.name || user.email || 'M').charAt(0).toUpperCase();
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8">
       <Breadcrumbs items={[{ label: 'My Atelier Account', path: '/account' }]} />
 
+      {profileMissing && (
+        <div className="p-4 rounded-2xl bg-[#FFFBEB] border border-amber-200 text-[#B45309] text-xs flex items-center justify-between gap-4">
+          <span>Your account profile is still syncing. Refresh if any details are missing.</span>
+          <button
+            type="button"
+            onClick={refreshProfile}
+            className="px-3 py-1.5 rounded-full bg-white border border-amber-300 text-[#B45309] font-semibold cursor-pointer shrink-0"
+          >
+            Refresh Profile
+          </button>
+        </div>
+      )}
+
       {/* Member Banner Card */}
       <div className="bg-[#F8EEF0] rounded-3xl p-6 sm:p-10 border border-[#EDE4E6] flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-full bg-white border border-[#EDE4E6] flex items-center justify-center text-[#E85D75] font-serif text-2xl font-bold shrink-0">
-            {user.name.charAt(0)}
+            {displayInitial}
           </div>
           <div>
             <div className="flex items-center gap-2">
@@ -60,13 +74,17 @@ export default function Account() {
                 {user.name}
               </h1>
               <span className="text-[10px] font-semibold uppercase px-2.5 py-0.5 rounded-full bg-[#1E1A1D] text-white tracking-wider">
-                {user.memberTier || 'Muse Privé Gold'}
+                {user.role || 'customer'}
               </span>
             </div>
-            <p className="text-xs text-[#6E6368] mt-0.5">{user.email} • {user.phone}</p>
-            <p className="text-[11px] text-[#E85D75] font-medium mt-1">
-              Member since {user.joinedDate || '2025'} • {user.points || 480} Rewards Points
+            <p className="text-xs text-[#6E6368] mt-0.5">
+              {user.email}{user.phone ? ` • ${user.phone}` : ''}
             </p>
+            {user.joinedDate && (
+              <p className="text-[11px] text-[#C43B55] font-medium mt-1">
+                Member since {user.joinedDate}
+              </p>
+            )}
           </div>
         </div>
 

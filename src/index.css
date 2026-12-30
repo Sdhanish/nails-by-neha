@@ -1,15 +1,33 @@
 @import "tailwindcss";
 
 @theme {
+  /* dhanish — 30-12-2026: Complete design system tokens aligned with DESIGN_SYSTEM_AND_SPECS.md */
   --color-brand-bg: #FAF7F5;
   --color-brand-white: #FFFFFF;
   --color-brand-blush: #F8EEF0;
   --color-brand-primary: #E85D75;
+  --color-brand-primary-hover: #D14962;
+  --color-brand-primary-accessible: #C43B55;
+  --color-brand-primary-active: #B83B52;
+  --color-brand-secondary: #8E3A59;
   --color-brand-softpink: #FADADD;
   --color-brand-text: #1E1A1D;
   --color-brand-muted: #6E6368;
   --color-brand-border: #EDE4E6;
+  --color-brand-border-strong: #D8C8CC;
 
+  /* Semantic Status Tokens */
+  --color-status-success: #0F766E;
+  --color-status-success-bg: #ECFDF5;
+  --color-status-warning: #B45309;
+  --color-status-warning-bg: #FFFBEB;
+  --color-status-error: #BE123C;
+  --color-status-error-bg: #FFF1F2;
+  --color-status-info: #4338CA;
+  --color-status-info-bg: #EEF2FF;
+
+  /* Typography */
+  --font-display: "Cormorant Garamond", Georgia, serif;
   --font-serif: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
 }
@@ -32,11 +50,21 @@ html {
   --brand-white: #FFFFFF;
   --brand-blush: #F8EEF0;
   --brand-primary: #E85D75;
+  --brand-primary-hover: #D14962;
+  --brand-primary-accessible: #C43B55;
+  --brand-primary-active: #B83B52;
+  --brand-secondary: #8E3A59;
   --brand-softpink: #FADADD;
   --brand-text: #1E1A1D;
   --brand-muted: #6E6368;
   --brand-border: #EDE4E6;
+  --font-display: "Cormorant Garamond", Georgia, serif;
   --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+}
+
+:focus-visible {
+  outline: 2px solid var(--brand-primary);
+  outline-offset: 2px;
 }
 
 body {

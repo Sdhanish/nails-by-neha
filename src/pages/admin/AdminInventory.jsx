@@ -22,6 +22,7 @@ import {
 import {
   getInventoryList,
   adjustInventoryStock,
+  updateLowStockThreshold,
   getInventoryMovements,
 } from '../../services/inventoryService';
 import { useAdminAuth } from '../../context/AdminAuthContext';
@@ -34,14 +35,16 @@ export default function AdminInventory() {
   const [items, setItems] = useState([]);
   const [movements, setMovements] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [filterMode, setFilterMode] = useState('all'); // 'all' | 'low' | 'out'
 
-  // Modal State for Stock Adjustment
+  // Modal State for Stock Adjustment & Threshold Update
   const [adjustingItem, setAdjustingItem] = useState(null);
   const [adjustType, setAdjustType] = useState('add'); // 'add' | 'reduce' | 'count'
   const [adjustAmount, setAdjustAmount] = useState(5);
   const [adjustReason, setAdjustReason] = useState('Received fresh atelier batch');
+  const [thresholdInput, setThresholdInput] = useState(5);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
 
@@ -51,6 +54,7 @@ export default function AdminInventory() {
   // Load Inventory Data
   const loadData = async () => {
     setIsLoading(true);
+    setLoadError(null);
     try {
       const [invList, movList] = await Promise.all([
         getInventoryList(),
@@ -60,6 +64,7 @@ export default function AdminInventory() {
       setMovements(movList);
     } catch (err) {
       console.error('[AdminInventory loadData]', err);
+      setLoadError(err.message || 'Failed to load inventory data.');
       addToast('Failed to load inventory data', 'error');
     } finally {
       setIsLoading(false);
@@ -89,7 +94,7 @@ export default function AdminInventory() {
   // Aggregate Metrics
   const metrics = useMemo(() => {
     const totalTracked = items.length;
-    const totalUnits = items.reduce((sum, i) => sum + (i.stockQuantity || 0), 0);
+    const totalUnits = items.reduce((sum, i) => sum + (i.availableQuantity ?? i.stockQuantity ?? 0), 0);
     const lowCount = items.filter((i) => i.isLowStock).length;
     const outCount = items.filter((i) => i.isOutOfStock).length;
     return { totalTracked, totalUnits, lowCount, outCount };
@@ -101,6 +106,7 @@ export default function AdminInventory() {
     setAdjustType('add');
     setAdjustAmount(5);
     setAdjustReason('Restocked from production batch');
+    setThresholdInput(item.lowStockThreshold ?? 5);
     setFormError(null);
   };
 
@@ -127,14 +133,12 @@ export default function AdminInventory() {
     e.preventDefault();
     if (!adjustingItem) return;
 
-    const amount = Number(adjustAmount);
-    if (isNaN(amount) || (adjustType !== 'count' && amount <= 0)) {
-      setFormError('Please provide a valid adjustment quantity greater than 0.');
-      return;
-    }
+    const parsedThreshold = parseInt(thresholdInput, 10);
+    const thresholdChanged = !isNaN(parsedThreshold) && parsedThreshold >= 0 && parsedThreshold !== adjustingItem.lowStockThreshold;
 
-    if (!adjustReason.trim()) {
-      setFormError('An audit reason is required for inventory modifications.');
+    const amount = Number(adjustAmount);
+    if (isNaN(amount) || (adjustType !== 'count' && amount < 0)) {
+      setFormError('Please provide a valid non-negative quantity.');
       return;
     }
 
@@ -143,12 +147,17 @@ export default function AdminInventory() {
     else if (adjustType === 'reduce') delta = -amount;
     else if (adjustType === 'count') delta = amount - (adjustingItem.stockQuantity || 0);
 
-    if (delta === 0) {
-      setFormError('The adjustment quantity would not change the current stock.');
+    if (delta === 0 && !thresholdChanged) {
+      setFormError('No stock or low-stock threshold change detected.');
       return;
     }
 
-    if (projectedQuantity < 0) {
+    if (delta !== 0 && !adjustReason.trim()) {
+      setFormError('An audit reason is required for stock quantity modifications.');
+      return;
+    }
+
+    if (delta !== 0 && projectedQuantity < 0) {
       setFormError(`Cannot adjust stock below zero. Current: ${adjustingItem.stockQuantity}, projected: ${projectedQuantity}.`);
       return;
     }
@@ -157,21 +166,32 @@ export default function AdminInventory() {
     setFormError(null);
 
     try {
-      await adjustInventoryStock({
-        inventoryId: adjustingItem.id,
-        productId: adjustingItem.productId,
-        quantityChange: delta,
-        movementType:
-          adjustType === 'add'
-            ? 'stock_received'
-            : adjustType === 'reduce'
-            ? 'stock_reduced'
-            : 'manual_audit',
-        reason: adjustReason.trim(),
-        adminEmail: adminUser?.email || 'admin@nailsbyneha.com',
-      });
+      if (delta !== 0) {
+        await adjustInventoryStock({
+          inventoryId: adjustingItem.id,
+          productId: adjustingItem.productId,
+          quantityChange: delta,
+          movementType:
+            adjustType === 'add'
+              ? 'stock_received'
+              : adjustType === 'reduce'
+              ? 'stock_reduced'
+              : 'manual_audit',
+          reason: adjustReason.trim(),
+          adminEmail: adminUser?.email || 'admin@nailsbyneha.com',
+        });
+      }
 
-      addToast(`Updated stock for ${adjustingItem.productName} to ${projectedQuantity} units`, 'success');
+      if (thresholdChanged) {
+        await updateLowStockThreshold(adjustingItem.id, parsedThreshold);
+      }
+
+      addToast(
+        delta !== 0
+          ? `Updated stock for ${adjustingItem.productName} to ${projectedQuantity} units`
+          : `Updated low-stock alert threshold for ${adjustingItem.productName} to ${parsedThreshold}`,
+        'success'
+      );
       handleCloseAdjustModal();
       await loadData();
     } catch (err) {
@@ -258,7 +278,7 @@ export default function AdminInventory() {
         <div className="p-4 rounded-3xl bg-white border border-[#F0E6E5] shadow-xs space-y-1">
           <span className="text-[10px] uppercase font-bold tracking-wider text-amber-700">Low Stock Warning</span>
           <p className="font-serif text-2xl text-amber-600">{metrics.lowCount}</p>
-          <span className="text-[11px] text-amber-700">≤ 5 units remaining</span>
+          <span className="text-[11px] text-amber-700">At or below alert threshold</span>
         </div>
 
         <div className="p-4 rounded-3xl bg-white border border-[#F0E6E5] shadow-xs space-y-1">
@@ -267,6 +287,22 @@ export default function AdminInventory() {
           <span className="text-[11px] text-rose-700">Requires restocking</span>
         </div>
       </div>
+
+      {loadError && (
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>{loadError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={loadData}
+            className="px-3 py-1.5 rounded-xl bg-white border border-red-200 text-red-700 font-semibold hover:bg-red-100 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
 
       {/* ========================================================
           TAB 1: LIVE INVENTORY TABLE
@@ -340,8 +376,10 @@ export default function AdminInventory() {
                     <th className="py-3.5 px-4">Product Details</th>
                     <th className="py-3.5 px-4">SKU</th>
                     <th className="py-3.5 px-4 text-center">Status</th>
-                    <th className="py-3.5 px-4 text-right">Physical Stock</th>
+                    <th className="py-3.5 px-4 text-right">Stock</th>
+                    <th className="py-3.5 px-4 text-right">Reserved</th>
                     <th className="py-3.5 px-4 text-right">Available</th>
+                    <th className="py-3.5 px-4 text-right">Alert At</th>
                     <th className="py-3.5 px-4 text-center">Inventory State</th>
                     <th className="py-3.5 px-4 text-right">Action</th>
                   </tr>
@@ -350,7 +388,7 @@ export default function AdminInventory() {
                 <tbody className="divide-y divide-[#F0E6E5]">
                   {isLoading ? (
                     <tr>
-                      <td colSpan="7" className="py-12 text-center text-[#7A7279]">
+                      <td colSpan="9" className="py-12 text-center text-[#7A7279]">
                         <div className="flex flex-col items-center justify-center gap-2">
                           <RefreshCw className="w-5 h-5 animate-spin text-[#8E3A59]" />
                           <span>Loading atelier inventory records...</span>
@@ -359,9 +397,13 @@ export default function AdminInventory() {
                     </tr>
                   ) : filteredItems.length === 0 ? (
                     <tr>
-                      <td colSpan="7" className="py-12 text-center text-[#7A7279]">
+                      <td colSpan="9" className="py-12 text-center text-[#7A7279]">
                         <p className="font-serif text-sm">No inventory items matched your criteria.</p>
-                        <p className="text-[11px] mt-1 text-[#A89FA4]">Try adjusting your search query or filter pills.</p>
+                        <p className="text-[11px] mt-1 text-[#A89FA4]">
+                          {items.length === 0
+                            ? 'Add products in Products & Catalog to start tracking inventory.'
+                            : 'Try adjusting your search query or filter pills.'}
+                        </p>
                       </td>
                     </tr>
                   ) : (
@@ -401,8 +443,16 @@ export default function AdminInventory() {
                           {item.stockQuantity}
                         </td>
 
+                        <td className="py-3 px-4 text-right font-mono text-[#7A7279]">
+                          {item.reservedQuantity}
+                        </td>
+
                         <td className="py-3 px-4 text-right font-mono text-[#8E3A59] font-bold">
                           {item.availableQuantity}
+                        </td>
+
+                        <td className="py-3 px-4 text-right font-mono text-[#7A7279]">
+                          ≤ {item.lowStockThreshold}
                         </td>
 
                         <td className="py-3 px-4 text-center">
@@ -627,6 +677,20 @@ export default function AdminInventory() {
                   onChange={(e) => setAdjustReason(e.target.value)}
                   required
                   className="w-full px-3.5 py-2.5 rounded-xl border border-[#F0E6E5] bg-white text-xs text-[#1E1A1D] placeholder-[#A89FA4] focus:outline-none focus:border-[#8E3A59]"
+                />
+              </div>
+
+              {/* Low-Stock Alert Threshold */}
+              <div className="space-y-1.5">
+                <label className="font-semibold text-[#1E1A1D]">Low-Stock Alert Threshold</label>
+                <input
+                  type="number"
+                  id="thresholdInput"
+                  name="thresholdInput"
+                  min="0"
+                  value={thresholdInput}
+                  onChange={(e) => setThresholdInput(parseInt(e.target.value, 10) || 0)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-[#F0E6E5] bg-white text-xs font-mono text-[#1E1A1D] focus:outline-none focus:border-[#8E3A59]"
                 />
               </div>
 

@@ -1,86 +1,155 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { Routes, Route } from 'react-router-dom';
 import StorefrontLayout from '../layouts/StorefrontLayout';
-import AdminLayout from '../layouts/AdminLayout';
 import ProtectedAdminRoute from '../components/admin/ProtectedAdminRoute';
+import ProtectedCustomerRoute from '../components/auth/ProtectedCustomerRoute';
+import RouteLoadingFallback from '../components/common/RouteLoadingFallback';
+import { MANAGER_PERMISSIONS, ROLES } from '../utils/rbac';
 
+// Keep Home eager for fast initial LCP
 import Home from '../pages/Home';
-import Shop from '../pages/Shop';
-import Category from '../pages/Category';
-import ProductDetails from '../pages/ProductDetails';
-import FindYourMatch from '../pages/FindYourMatch';
-import Search from '../pages/Search';
-import Cart from '../pages/Cart';
-import Checkout from '../pages/Checkout';
-import OrderConfirmation from '../pages/OrderConfirmation';
-import Login from '../pages/Login';
-import Register from '../pages/Register';
-import Account from '../pages/Account';
-import Orders from '../pages/Orders';
-import OrderDetails from '../pages/OrderDetails';
 import NotFound from '../pages/NotFound';
 
-import AdminLogin from '../pages/admin/AdminLogin';
-import AdminOverview from '../pages/admin/AdminOverview';
-import AdminProductList from '../pages/admin/AdminProductList';
-import AdminProductForm from '../pages/admin/AdminProductForm';
-import AdminInventory from '../pages/admin/AdminInventory';
+// dhanish — 30-12-2026: Lazy-load secondary storefront, customer, admin, and 3D AI routes for optimal bundle splitting
+const Shop = lazy(() => import('../pages/Shop'));
+const Category = lazy(() => import('../pages/Category'));
+const Collections = lazy(() => import('../pages/Collections'));
+const CustomOrder = lazy(() => import('../pages/CustomOrder'));
+const About = lazy(() => import('../pages/About'));
+const Contact = lazy(() => import('../pages/Contact'));
+const PolicyPage = lazy(() => import('../pages/PolicyPage'));
+const ProductDetails = lazy(() => import('../pages/ProductDetails'));
+const FindYourMatch = lazy(() => import('../pages/FindYourMatch'));
+const Search = lazy(() => import('../pages/Search'));
+const Cart = lazy(() => import('../pages/Cart'));
+const Checkout = lazy(() => import('../pages/Checkout'));
+const OrderConfirmation = lazy(() => import('../pages/OrderConfirmation'));
+const Login = lazy(() => import('../pages/Login'));
+const Register = lazy(() => import('../pages/Register'));
+const ResetPassword = lazy(() => import('../pages/ResetPassword'));
+const Account = lazy(() => import('../pages/Account'));
+const Orders = lazy(() => import('../pages/Orders'));
+const OrderDetails = lazy(() => import('../pages/OrderDetails'));
+const AiStylist = lazy(() => import('../pages/AiStylist'));
 
-// Lazy-load AI Stylist to isolate 3D dependencies from core storefront bundle
-const AiStylist = React.lazy(() => import('../pages/AiStylist'));
+const AdminLayout = lazy(() => import('../layouts/AdminLayout'));
+const AdminLogin = lazy(() => import('../pages/admin/AdminLogin'));
+const AdminOverview = lazy(() => import('../pages/admin/AdminOverview'));
+const AdminProductList = lazy(() => import('../pages/admin/AdminProductList'));
+const AdminProductForm = lazy(() => import('../pages/admin/AdminProductForm'));
+const AdminInventory = lazy(() => import('../pages/admin/AdminInventory'));
+const AdminRoleManagement = lazy(() => import('../pages/admin/AdminRoleManagement'));
 
+/**
+ * Planned Route Architecture (Phases 06–16, implemented incrementally — no empty placeholders):
+ * Public:     /collections, /services, /book, /custom-order, /gallery, /about, /contact, /bundles, /policies/:type
+ * Customer:   /account/profile, /account/addresses, /account/bookings (canonical), /account/custom-requests, /account/custom-requests/:id, /account/payments, /account/notifications
+ * Management: /admin/categories, /admin/orders, /admin/custom-requests, /admin/services, /admin/appointments, /admin/staff, /admin/customers, /admin/payments, /admin/reports, /admin/permissions, /admin/settings
+ */
 export default function AppRoutes() {
   return (
-    <Routes>
-      {/* 1. ADMIN ROUTES */}
-      <Route path="/admin/login" element={<AdminLogin />} />
-      <Route
-        path="/admin"
-        element={
-          <ProtectedAdminRoute>
-            <AdminLayout />
-          </ProtectedAdminRoute>
-        }
-      >
-        <Route index element={<AdminOverview />} />
-        <Route path="products" element={<AdminProductList />} />
-        <Route path="products/new" element={<AdminProductForm />} />
-        <Route path="products/edit/:id" element={<AdminProductForm />} />
-        <Route path="inventory" element={<AdminInventory />} />
-      </Route>
-
-      {/* 2. CUSTOMER STOREFRONT ROUTES */}
-      <Route path="/" element={<StorefrontLayout />}>
-        <Route index element={<Home />} />
-        <Route path="shop" element={<Shop />} />
-        <Route path="category/:categorySlug" element={<Category />} />
-        <Route path="product/:slug" element={<ProductDetails />} />
-        <Route path="find-your-match" element={<FindYourMatch />} />
+    <Suspense fallback={<RouteLoadingFallback />}>
+      <Routes>
+        {/* 1. MANAGEMENT ROUTES (Lazy-loaded & Protected) */}
+        <Route path="/admin/login" element={<AdminLogin />} />
         <Route
-          path="ai-stylist"
+          path="/admin"
           element={
-            <React.Suspense
-              fallback={
-                <div className="min-h-[60vh] flex items-center justify-center">
-                  <div className="w-10 h-10 border-2 border-[#E85D75] border-t-transparent rounded-full animate-spin" />
-                </div>
-              }
-            >
-              <AiStylist />
-            </React.Suspense>
+            <ProtectedAdminRoute>
+              <AdminLayout />
+            </ProtectedAdminRoute>
           }
-        />
-        <Route path="search" element={<Search />} />
-        <Route path="cart" element={<Cart />} />
-        <Route path="checkout" element={<Checkout />} />
-        <Route path="order-confirmation" element={<OrderConfirmation />} />
-        <Route path="login" element={<Login />} />
-        <Route path="register" element={<Register />} />
-        <Route path="account" element={<Account />} />
-        <Route path="account/orders" element={<Orders />} />
-        <Route path="account/orders/:id" element={<OrderDetails />} />
-        <Route path="*" element={<NotFound />} />
-      </Route>
-    </Routes>
+        >
+          <Route index element={<AdminOverview />} />
+          <Route
+            path="products"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_PRODUCTS}>
+                <AdminProductList />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="products/new"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_PRODUCTS}>
+                <AdminProductForm />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="products/edit/:id"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_PRODUCTS}>
+                <AdminProductForm />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="inventory"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_INVENTORY}>
+                <AdminInventory />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="role-management"
+            element={
+              <ProtectedAdminRoute allowedRoles={[ROLES.SUPER_ADMIN]}>
+                <AdminRoleManagement />
+              </ProtectedAdminRoute>
+            }
+          />
+        </Route>
+
+        {/* 2. PUBLIC STOREFRONT & CUSTOMER ROUTES */}
+        <Route path="/" element={<StorefrontLayout />}>
+          <Route index element={<Home />} />
+          <Route path="shop" element={<Shop />} />
+          <Route path="category/:categorySlug" element={<Category />} />
+          <Route path="collections" element={<Collections />} />
+          <Route path="custom-order" element={<CustomOrder />} />
+          <Route path="about" element={<About />} />
+          <Route path="contact" element={<Contact />} />
+          <Route path="policies/:type" element={<PolicyPage />} />
+          <Route path="product/:slug" element={<ProductDetails />} />
+          <Route path="find-your-match" element={<FindYourMatch />} />
+          <Route path="ai-stylist" element={<AiStylist />} />
+          <Route path="search" element={<Search />} />
+          <Route path="cart" element={<Cart />} />
+          <Route path="checkout" element={<Checkout />} />
+          <Route path="order-confirmation" element={<OrderConfirmation />} />
+          <Route path="login" element={<Login />} />
+          <Route path="register" element={<Register />} />
+          <Route path="reset-password" element={<ResetPassword />} />
+          <Route
+            path="account"
+            element={
+              <ProtectedCustomerRoute>
+                <Account />
+              </ProtectedCustomerRoute>
+            }
+          />
+          <Route
+            path="account/orders"
+            element={
+              <ProtectedCustomerRoute>
+                <Orders />
+              </ProtectedCustomerRoute>
+            }
+          />
+          <Route
+            path="account/orders/:id"
+            element={
+              <ProtectedCustomerRoute>
+                <OrderDetails />
+              </ProtectedCustomerRoute>
+            }
+          />
+          <Route path="*" element={<NotFound />} />
+        </Route>
+      </Routes>
+    </Suspense>
   );
 }

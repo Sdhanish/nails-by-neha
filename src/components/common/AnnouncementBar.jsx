@@ -1,24 +1,30 @@
+// dhanish — 30-12-2026: Configurable, dismissible AnnouncementBar with accessible contrast
+
 import React, { useState, useEffect } from 'react';
 import { BRAND_CONFIG } from '../../config/brand';
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, X } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import InstagramIcon from './InstagramIcon';
 
 export default function AnnouncementBar() {
   const [index, setIndex] = useState(0);
-  const announcements = BRAND_CONFIG.announcements;
+  const [dismissed, setDismissed] = useState(false);
+  const announcements = BRAND_CONFIG.announcements || [];
 
   useEffect(() => {
+    if (dismissed || announcements.length <= 1) return undefined;
     const timer = setInterval(() => {
       setIndex((prev) => (prev + 1) % announcements.length);
-    }, 4500);
+    }, 5000);
     return () => clearInterval(timer);
-  }, [announcements.length]);
+  }, [announcements.length, dismissed]);
+
+  if (dismissed || announcements.length === 0) return null;
 
   return (
     <div className="bg-[#1E1A1D] text-[#FAF7F5] py-2 px-4 text-xs font-medium tracking-wide border-b border-[#312B2F] relative z-40">
-      <div className="max-w-7xl mx-auto flex items-center justify-between">
-        <div className="hidden md:flex w-44 items-center gap-2 text-left text-[11px] text-[#FAF7F5]/70">
+      <div className="max-w-7xl mx-auto flex items-center justify-between gap-2">
+        <div className="hidden md:flex w-44 items-center gap-2 text-left text-[11px] text-[#FAF7F5]/75">
           <a
             href={BRAND_CONFIG.social.instagram}
             target="_blank"
@@ -30,25 +36,29 @@ export default function AnnouncementBar() {
           </a>
         </div>
 
-        <div className="flex-1 text-center overflow-hidden h-5 flex items-center justify-center">
+        <div className="flex-1 text-center overflow-hidden min-h-5 flex items-center justify-center">
           <Link
             to="/shop"
-            className="inline-flex items-center gap-1.5 transition-all duration-300 hover:text-[#FADADD]"
+            className="inline-flex items-center gap-1.5 transition-colors hover:text-[#FADADD]"
           >
-            <span className="w-1.5 h-1.5 rounded-full bg-[#E85D75]" />
-            <span>{announcements[index]}</span>
-            <ChevronRight className="w-3.5 h-3.5 opacity-60 inline" />
+            <span className="w-1.5 h-1.5 rounded-full bg-[#E85D75] shrink-0" />
+            <span className="truncate">{announcements[index]}</span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-70 shrink-0" />
           </Link>
         </div>
 
-        <div className="hidden md:flex w-44 justify-end items-center gap-3 text-[11px] text-[#FAF7F5]/70">
-          <Link to="/find-your-match" className="hover:text-[#FADADD] transition-colors">
-            Match Quiz
+        <div className="flex items-center justify-end gap-3 md:w-44 text-[11px] text-[#FAF7F5]/75">
+          <Link to="/ai-stylist" className="hidden md:inline hover:text-[#FADADD] transition-colors">
+            AI Stylist
           </Link>
-          <span>•</span>
-          <Link to="/account/orders" className="hover:text-[#FADADD] transition-colors">
-            Track Order
-          </Link>
+          <button
+            type="button"
+            onClick={() => setDismissed(true)}
+            aria-label="Dismiss announcement"
+            className="p-0.5 text-[#FAF7F5]/70 hover:text-white transition-colors cursor-pointer"
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
     </div>

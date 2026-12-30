@@ -14,11 +14,13 @@ import {
   Sparkles,
   Database,
   ChevronRight,
+  UserCog,
 } from 'lucide-react';
 import { isSupabaseConfigured } from '../services/supabase';
+import { MANAGER_PERMISSIONS } from '../utils/rbac';
 
 export default function AdminLayout() {
-  const { adminUser, logout } = useAdminAuth();
+  const { adminUser, hasPermission, isSuperAdmin, logout } = useAdminAuth();
   const location = useLocation();
   const navigate = useNavigate();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
@@ -28,29 +30,44 @@ export default function AdminLayout() {
     navigate('/admin/login');
   };
 
+  // dhanish — 30-12-2026: Filter management sidebar links by authoritative Manager/Admin permissions
   const navLinks = [
     {
       name: 'Overview',
       path: '/admin',
       icon: LayoutDashboard,
       exact: true,
+      permission: null,
     },
     {
       name: 'Products & Catalog',
       path: '/admin/products',
       icon: Package,
+      permission: MANAGER_PERMISSIONS.MANAGE_PRODUCTS,
     },
     {
       name: 'Add New Product',
       path: '/admin/products/new',
       icon: PlusCircle,
+      permission: MANAGER_PERMISSIONS.MANAGE_PRODUCTS,
     },
     {
       name: 'Inventory & Stock Audit',
       path: '/admin/inventory',
       icon: Boxes,
+      permission: MANAGER_PERMISSIONS.MANAGE_INVENTORY,
     },
-  ];
+    ...(isSuperAdmin
+      ? [
+          {
+            name: 'Role Management',
+            path: '/admin/role-management',
+            icon: UserCog,
+            permission: null,
+          },
+        ]
+      : []),
+  ].filter((link) => !link.permission || hasPermission(link.permission));
 
   const isActiveLink = (link) => {
     if (link.exact) return location.pathname === link.path;

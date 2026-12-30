@@ -7,22 +7,26 @@ import ImageGalleryUploader from '../../components/admin/ImageGalleryUploader';
 import {
   ArrowLeft,
   Save,
-  Check,
   AlertCircle,
-  Sparkles,
   Package,
   Layers,
-  Tag,
   DollarSign,
   Boxes,
-  HelpCircle,
+  Plus,
+  Trash2,
 } from 'lucide-react';
+
+const NAIL_SHAPES = ['Almond', 'Oval', 'Square', 'Squoval', 'Coffin', 'Round', 'Stiletto'];
+const NAIL_LENGTHS = ['Short', 'Medium', 'Long'];
+const NAIL_FINISHES = ['Glossy', 'Matte', 'Chrome', 'Cat Eye', 'French', 'Ombre', '3D', 'Minimal', 'Glitter'];
+const NAIL_OCCASIONS = ['Everyday', 'Party', 'Wedding', 'Date Night', 'Evening', 'Bridal'];
+const VARIANT_SIZES = ['XS', 'S', 'M', 'L', 'Custom'];
 
 export default function AdminProductForm() {
   const { id } = useParams();
   const isEditing = Boolean(id);
   const navigate = useNavigate();
-  const { categories, refreshProducts, allAdminProducts } = useProducts();
+  const { categories, collections, refreshProducts, allAdminProducts } = useProducts();
   const { addToast } = useToast();
 
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -35,6 +39,8 @@ export default function AdminProductForm() {
     sku: '',
     shortDescription: '',
     description: '',
+    applicationTips: '',
+    removalTips: '',
     regularPrice: '',
     salePrice: '',
     categoryId: '',
@@ -43,47 +49,116 @@ export default function AdminProductForm() {
     length: 'Medium',
     finish: 'Glossy',
     occasion: 'Everyday',
-    status: 'Active',
+    status: 'Draft',
     isFeatured: false,
     isBestseller: false,
-    initialStock: 25,
+    isNew: false,
+    initialStock: 10,
     lowStockThreshold: 5,
     images: [],
     primaryImageIndex: 0,
+    variants: [],
     tagsString: '',
   });
 
-  // Populate form if editing
+  // Populate form if editing (preserves full image metadata, primary index, and variants)
   useEffect(() => {
     if (isEditing && id) {
       const existing = allAdminProducts.find((p) => p.id === id);
       if (existing) {
+        const sortedDbImages = [...(existing.productImages || [])].sort(
+          (a, b) => (a.display_order ?? 0) - (b.display_order ?? 0)
+        );
+        const hydratedImages =
+          sortedDbImages.length > 0
+            ? sortedDbImages.map((img) => ({
+                url: img.image_url,
+                publicId: img.cloudinary_public_id || null,
+                altText: img.alt_text || '',
+              }))
+            : (existing.images || []).map((url) => (typeof url === 'string' ? { url, publicId: null, altText: '' } : url));
+
+        const primaryIdx = Math.max(
+          0,
+          sortedDbImages.findIndex((img) => img.is_primary)
+        );
+
+        const rawVariants = existing.allVariants || existing.variants || [];
+        const hydratedVariants = rawVariants.map((v) => ({
+          id: v.id || null,
+          variantName: v.variant_name || v.variantName || '',
+          size: v.size || 'M',
+          sku: v.sku || '',
+          shape: v.shape || '',
+          length: v.length || '',
+          priceOverride: v.price_override !== null && v.price_override !== undefined ? String(v.price_override) : '',
+          isActive: v.is_active !== false,
+        }));
+
         setFormData({
           name: existing.name || '',
           slug: existing.slug || '',
           sku: existing.sku || '',
           shortDescription: existing.shortDescription || '',
           description: existing.description || '',
-          regularPrice: existing.regularPrice || existing.originalPrice || existing.price || '',
-          salePrice: existing.salePrice || (existing.originalPrice ? existing.price : '') || '',
+          applicationTips: existing.applicationTips || '',
+          removalTips: existing.removalTips || '',
+          regularPrice: existing.regularPrice ?? existing.originalPrice ?? existing.price ?? '',
+          salePrice: existing.salePrice ?? (existing.originalPrice ? existing.price : '') ?? '',
           categoryId: existing.categoryId || '',
           collectionId: existing.collectionId || '',
           shape: existing.shape || 'Almond',
           length: existing.length || 'Medium',
           finish: existing.finish || 'Glossy',
           occasion: existing.occasion || 'Everyday',
-          status: existing.status || 'Active',
+          status: existing.status || 'Draft',
           isFeatured: Boolean(existing.isFeatured),
           isBestseller: Boolean(existing.isBestseller),
-          initialStock: existing.stock ?? 25,
-          lowStockThreshold: 5,
-          images: existing.images || [],
-          primaryImageIndex: 0,
+          isNew: Boolean(existing.isNew),
+          initialStock: existing.stock ?? 0,
+          lowStockThreshold: existing.lowStockThreshold ?? 5,
+          images: hydratedImages,
+          primaryImageIndex: primaryIdx,
+          variants: hydratedVariants,
           tagsString: (existing.tags || []).join(', '),
         });
       }
     }
   }, [isEditing, id, allAdminProducts]);
+
+  // Variant helpers
+  const handleAddVariant = () => {
+    setFormData((prev) => ({
+      ...prev,
+      variants: [
+        ...prev.variants,
+        {
+          id: null,
+          variantName: `${prev.shape} - Size M`,
+          size: 'M',
+          sku: '',
+          shape: prev.shape || 'Almond',
+          length: prev.length || 'Medium',
+          priceOverride: '',
+          isActive: true,
+        },
+      ],
+    }));
+  };
+
+  const handleUpdateVariant = (index, field, value) => {
+    setFormData((prev) => ({
+      ...prev,
+      variants: prev.variants.map((v, i) => (i === index ? { ...v, [field]: value } : v)),
+    }));
+  };
+
+  const handleRemoveVariant = (index) => {
+    setFormData((prev) => ({
+      ...prev,
+      variants: prev.variants.filter((_, i) => i !== index),
+    }));
+  };
 
   // Auto-generate slug and SKU from name on create
   const handleNameChange = (e) => {
@@ -108,30 +183,51 @@ export default function AdminProductForm() {
 
     // Validations
     if (!formData.name.trim()) {
-      setFormError('Product name is required');
+      setFormError('Product name is required.');
+      return;
+    }
+
+    const cleanSlug = (formData.slug || formData.name)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/(^-|-$)/g, '');
+    if (!cleanSlug) {
+      setFormError('A valid URL slug is required.');
       return;
     }
 
     const regPrice = parseFloat(formData.regularPrice);
     if (isNaN(regPrice) || regPrice < 0) {
-      setFormError('Please enter a valid regular price');
+      setFormError('Please enter a valid regular price (₹0 or greater).');
       return;
     }
 
-    const salePrice = formData.salePrice ? parseFloat(formData.salePrice) : null;
+    const salePrice = formData.salePrice !== '' && formData.salePrice !== null ? parseFloat(formData.salePrice) : null;
     if (salePrice !== null) {
       if (isNaN(salePrice) || salePrice < 0) {
-        setFormError('Please enter a valid sale price');
+        setFormError('Please enter a valid sale price.');
         return;
       }
       if (salePrice > regPrice) {
-        setFormError('Sale price cannot exceed the regular price');
+        setFormError('Sale price cannot exceed the regular price.');
+        return;
+      }
+    }
+
+    for (let i = 0; i < formData.variants.length; i++) {
+      const v = formData.variants[i];
+      if (!v.variantName.trim() || !v.size.trim()) {
+        setFormError(`Variant #${i + 1} requires both a variant name and a size.`);
+        return;
+      }
+      if (v.priceOverride !== '' && (isNaN(Number(v.priceOverride)) || Number(v.priceOverride) < 0)) {
+        setFormError(`Variant #${i + 1} price override must be a valid non-negative number.`);
         return;
       }
     }
 
     if (formData.images.length === 0) {
-      setFormError('Please upload at least one product photograph');
+      setFormError('Please upload or add at least one product photograph.');
       return;
     }
 
@@ -143,8 +239,9 @@ export default function AdminProductForm() {
 
     const payload = {
       ...formData,
+      slug: cleanSlug,
       regularPrice: regPrice,
-      salePrice: salePrice,
+      salePrice,
       tags,
     };
 
@@ -233,44 +330,6 @@ export default function AdminProductForm() {
                 <Package className="w-4 h-4 text-[#8E3A59]" />
                 <span>General Information</span>
               </h3>
-              {!isEditing && (
-                <button
-                  type="button"
-                  id="btn-auto-fill-sample-product"
-                  onClick={() => {
-                    setFormData({
-                      name: 'Bespoke Midnight Velvet',
-                      slug: 'bespoke-midnight-velvet',
-                      sku: 'NLN-BMV-01',
-                      shortDescription: 'Handcrafted dark midnight velvet with gold leaf foil accents',
-                      description: 'Ultra-luxurious salon press-on nails sculpted with multi-layered gel and authentic gold foil.',
-                      regularPrice: '1899',
-                      salePrice: '1599',
-                      categoryId: categories[0]?.id || categories[0]?.slug || 'almond-nails',
-                      collectionId: '',
-                      shape: 'Almond',
-                      length: 'Medium',
-                      finish: 'Glossy',
-                      occasion: 'Evening',
-                      status: 'Active',
-                      isFeatured: true,
-                      isBestseller: true,
-                      initialStock: 25,
-                      lowStockThreshold: 5,
-                      images: [
-                        { url: 'https://images.unsplash.com/photo-1632345031435-8727f6897d53?auto=format&fit=crop&w=1000&q=80', isPrimary: true },
-                        { url: 'https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=1000&q=80', isPrimary: false }
-                      ],
-                      primaryImageIndex: 0,
-                      tagsString: 'velvet, gold, bespoke, luxury'
-                    });
-                  }}
-                  className="text-[11px] font-semibold text-[#8E3A59] bg-[#8E3A59]/10 hover:bg-[#8E3A59]/20 px-2.5 py-1 rounded-lg inline-flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <Sparkles className="w-3 h-3" />
-                  <span>Auto-fill Sample Atelier Set</span>
-                </button>
-              )}
             </div>
 
             <div>
@@ -350,6 +409,38 @@ export default function AdminProductForm() {
                 className="w-full px-3.5 py-2.5 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
               />
             </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-xs font-semibold text-[#2C272E] mb-1">
+                  Application Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  name="applicationTips"
+                  id="applicationTips"
+                  value={formData.applicationTips}
+                  onChange={(e) => setFormData({ ...formData, applicationTips: e.target.value })}
+                  placeholder="Prep cuticles, buff lightly, dehydrate with alcohol pad, apply glue or adhesive tab..."
+                  className="w-full px-3.5 py-2.5 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#2C272E] mb-1">
+                  Removal Instructions
+                </label>
+                <textarea
+                  rows={3}
+                  name="removalTips"
+                  id="removalTips"
+                  value={formData.removalTips}
+                  onChange={(e) => setFormData({ ...formData, removalTips: e.target.value })}
+                  placeholder="Soak in warm soapy water with cuticle oil for 10–15 minutes and gently lift from the sides..."
+                  className="w-full px-3.5 py-2.5 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
+                />
+              </div>
+            </div>
           </div>
 
           {/* 2. Pricing & Commercials Card */}
@@ -418,6 +509,161 @@ export default function AdminProductForm() {
               primaryIndex={formData.primaryImageIndex}
               onPrimaryChange={(idx) => setFormData({ ...formData, primaryImageIndex: idx })}
             />
+          </div>
+
+          {/* 4. Product Variants Card */}
+          <div className="bg-white rounded-3xl border border-[#F0E6E5] p-5 sm:p-6 shadow-2xs space-y-4">
+            <div className="flex items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-bold text-[#1E1A1D] flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-[#8E3A59]" />
+                  <span>Product Variants (Sizes, SKUs & Optional Price Overrides)</span>
+                </h3>
+                <p className="text-[11px] text-[#7A7279] mt-0.5">
+                  Configure size/shape variants linked to this set in <code className="font-mono">product_variants</code>.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={handleAddVariant}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-[#1E1A1D] hover:bg-[#8E3A59] text-white text-xs font-semibold transition-colors cursor-pointer shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add Variant</span>
+              </button>
+            </div>
+
+            {formData.variants.length === 0 ? (
+              <div className="p-4 rounded-2xl bg-[#FAF7F5] border border-dashed border-[#F0E6E5] text-center text-xs text-[#7A7279]">
+                No custom variants added yet. Click &quot;Add Variant&quot; to define specific sizes, SKUs, or price overrides.
+              </div>
+            ) : (
+              <div className="space-y-3">
+                {formData.variants.map((variant, idx) => (
+                  <div
+                    key={variant.id || `new-var-${idx}`}
+                    className="p-4 rounded-2xl bg-[#FAF7F5] border border-[#F0E6E5] space-y-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold uppercase tracking-wider text-[#8E3A59]">
+                        Variant #{idx + 1}
+                      </span>
+                      <div className="flex items-center gap-3">
+                        <label className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#2C272E] cursor-pointer">
+                          <input
+                            type="checkbox"
+                            checked={variant.isActive !== false}
+                            onChange={(e) => handleUpdateVariant(idx, 'isActive', e.target.checked)}
+                            className="accent-[#8E3A59] w-3.5 h-3.5"
+                          />
+                          <span>Active</span>
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveVariant(idx)}
+                          className="p-1 rounded-lg text-red-600 hover:bg-red-50 cursor-pointer"
+                          title="Remove variant"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Variant Name *
+                        </label>
+                        <input
+                          type="text"
+                          value={variant.variantName}
+                          onChange={(e) => handleUpdateVariant(idx, 'variantName', e.target.value)}
+                          placeholder="e.g. Medium Almond"
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Size *
+                        </label>
+                        <select
+                          value={variant.size}
+                          onChange={(e) => handleUpdateVariant(idx, 'size', e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        >
+                          {VARIANT_SIZES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Variant SKU
+                        </label>
+                        <input
+                          type="text"
+                          value={variant.sku}
+                          onChange={(e) => handleUpdateVariant(idx, 'sku', e.target.value)}
+                          placeholder="NLN-SET-M"
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Shape Override
+                        </label>
+                        <select
+                          value={variant.shape}
+                          onChange={(e) => handleUpdateVariant(idx, 'shape', e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        >
+                          <option value="">Default ({formData.shape})</option>
+                          {NAIL_SHAPES.map((s) => (
+                            <option key={s} value={s}>{s}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Length Override
+                        </label>
+                        <select
+                          value={variant.length}
+                          onChange={(e) => handleUpdateVariant(idx, 'length', e.target.value)}
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        >
+                          <option value="">Default ({formData.length})</option>
+                          {NAIL_LENGTHS.map((l) => (
+                            <option key={l} value={l}>{l}</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-[#2C272E] mb-1">
+                          Price Override (₹)
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          step="1"
+                          value={variant.priceOverride}
+                          onChange={(e) => handleUpdateVariant(idx, 'priceOverride', e.target.value)}
+                          placeholder="Leave blank for base price"
+                          className="w-full px-3 py-2 text-xs bg-white border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 
@@ -500,6 +746,18 @@ export default function AdminProductForm() {
                   className="accent-[#8E3A59] w-4 h-4 rounded cursor-pointer"
                 />
               </label>
+
+              <label className="flex items-center justify-between text-xs cursor-pointer">
+                <span className="font-semibold text-[#2C272E]">New Arrival Flag</span>
+                <input
+                  type="checkbox"
+                  id="isNew"
+                  name="isNew"
+                  checked={formData.isNew}
+                  onChange={(e) => setFormData({ ...formData, isNew: e.target.checked })}
+                  className="accent-[#8E3A59] w-4 h-4 rounded cursor-pointer"
+                />
+              </label>
             </div>
           </div>
 
@@ -529,6 +787,26 @@ export default function AdminProductForm() {
               </select>
             </div>
 
+            <div>
+              <label className="block text-xs font-semibold text-[#2C272E] mb-1">
+                Collection
+              </label>
+              <select
+                id="collectionId"
+                name="collectionId"
+                value={formData.collectionId}
+                onChange={(e) => setFormData({ ...formData, collectionId: e.target.value })}
+                className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
+              >
+                <option value="">No Collection</option>
+                {(collections || []).map((col) => (
+                  <option key={col.id || col.slug} value={col.id || col.slug}>
+                    {col.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
             <div className="grid grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-[#2C272E] mb-1">
@@ -541,11 +819,9 @@ export default function AdminProductForm() {
                   onChange={(e) => setFormData({ ...formData, shape: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
                 >
-                  <option value="Almond">Almond</option>
-                  <option value="Square">Square</option>
-                  <option value="Oval">Oval</option>
-                  <option value="Coffin">Coffin</option>
-                  <option value="Stiletto">Stiletto</option>
+                  {NAIL_SHAPES.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
                 </select>
               </div>
 
@@ -560,31 +836,47 @@ export default function AdminProductForm() {
                   onChange={(e) => setFormData({ ...formData, length: e.target.value })}
                   className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
                 >
-                  <option value="Short">Short</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Long">Long</option>
+                  {NAIL_LENGTHS.map((l) => (
+                    <option key={l} value={l}>{l}</option>
+                  ))}
                 </select>
               </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-[#2C272E] mb-1">
-                Finish
-              </label>
-              <select
-                id="finish"
-                name="finish"
-                value={formData.finish}
-                onChange={(e) => setFormData({ ...formData, finish: e.target.value })}
-                className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
-              >
-                <option value="Glossy">Glossy</option>
-                <option value="Matte">Matte</option>
-                <option value="Chrome">Chrome</option>
-                <option value="Glitter">Glitter</option>
-                <option value="Cat Eye">Cat Eye</option>
-                <option value="French">French Tip</option>
-              </select>
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-semibold text-[#2C272E] mb-1">
+                  Finish
+                </label>
+                <select
+                  id="finish"
+                  name="finish"
+                  value={formData.finish}
+                  onChange={(e) => setFormData({ ...formData, finish: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                >
+                  {NAIL_FINISHES.map((f) => (
+                    <option key={f} value={f}>{f}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-[#2C272E] mb-1">
+                  Occasion
+                </label>
+                <select
+                  id="occasion"
+                  name="occasion"
+                  value={formData.occasion}
+                  onChange={(e) => setFormData({ ...formData, occasion: e.target.value })}
+                  className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59]"
+                >
+                  {NAIL_OCCASIONS.map((o) => (
+                    <option key={o} value={o}>{o}</option>
+                  ))}
+                </select>
+              </div>
             </div>
 
             <div>

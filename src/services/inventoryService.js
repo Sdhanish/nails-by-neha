@@ -33,49 +33,57 @@ function saveLocalMovement(mov) {
 }
 
 /**
- * Fetch all inventory records with joined product info
+ * Fetch all inventory records with joined product info.
+ * dhanish — 30-12-2026: Authoritative Supabase reads when configured (no silent localStorage fallback).
  */
 export async function getInventoryList({ lowStockOnly = false, outOfStockOnly = false, search = '' } = {}) {
   if (isSupabaseConfigured()) {
-    try {
-      let query = supabase
-        .from('inventory')
-        .select(`
-          *,
-          product:products(id, name, slug, sku, status, shape, length, finish, is_featured)
-        `)
-        .order('stock_quantity', { ascending: true });
+    const { data, error } = await supabase
+      .from('inventory')
+      .select(`
+        *,
+        product:products(id, name, slug, sku, status, shape, length, finish, is_featured)
+      `)
+      .order('stock_quantity', { ascending: true });
 
-      const { data, error } = await query;
-      if (error) throw error;
+    if (error) {
+      throw new Error(error.message || 'Unable to load inventory records.');
+    }
 
-      let items = (data || []).map((row) => ({
+    let items = (data || []).map((row) => {
+      const stockQuantity = Number(row.stock_quantity ?? 0);
+      const reservedQuantity = Number(row.reserved_quantity ?? 0);
+      const availableQuantity =
+        row.available_quantity !== null && row.available_quantity !== undefined
+          ? Number(row.available_quantity)
+          : Math.max(0, stockQuantity - reservedQuantity);
+      const lowStockThreshold = Number(row.low_stock_threshold ?? 5);
+
+      return {
         id: row.id,
         productId: row.product_id,
         productName: row.product?.name || 'Unknown Product',
-        productSlug: row.product?.slug,
+        productSlug: row.product?.slug || '',
         sku: row.product?.sku || 'N/A',
         status: row.product?.status || 'Active',
-        stockQuantity: row.stock_quantity,
-        reservedQuantity: row.reserved_quantity || 0,
-        availableQuantity: row.available_quantity ?? (row.stock_quantity - (row.reserved_quantity || 0)),
-        lowStockThreshold: row.low_stock_threshold || 5,
-        isLowStock: row.stock_quantity > 0 && row.stock_quantity <= (row.low_stock_threshold || 5),
-        isOutOfStock: row.stock_quantity <= 0,
+        stockQuantity,
+        reservedQuantity,
+        availableQuantity,
+        lowStockThreshold,
+        isLowStock: availableQuantity > 0 && availableQuantity <= lowStockThreshold,
+        isOutOfStock: availableQuantity <= 0,
         updatedAt: row.updated_at,
-      }));
+      };
+    });
 
-      if (lowStockOnly) items = items.filter((i) => i.isLowStock);
-      if (outOfStockOnly) items = items.filter((i) => i.isOutOfStock);
-      if (search) {
-        const s = search.toLowerCase();
-        items = items.filter((i) => i.productName.toLowerCase().includes(s) || i.sku.toLowerCase().includes(s));
-      }
-
-      return items;
-    } catch (err) {
-      console.warn('[inventoryService.getInventoryList] Supabase error:', err);
+    if (lowStockOnly) items = items.filter((i) => i.isLowStock);
+    if (outOfStockOnly) items = items.filter((i) => i.isOutOfStock);
+    if (search) {
+      const s = search.toLowerCase();
+      items = items.filter((i) => i.productName.toLowerCase().includes(s) || i.sku.toLowerCase().includes(s));
     }
+
+    return items;
   }
 
   // Local fallback
@@ -181,44 +189,70 @@ export async function adjustInventoryStock({
 }
 
 /**
+ * Update low-stock alert threshold only (stock_quantity is NEVER modified directly here;
+ * all stock changes must go through adjustInventoryStock -> adjust_inventory RPC).
+ */
+export async function updateLowStockThreshold(inventoryId, threshold) {
+  const value = parseInt(threshold, 10);
+  if (isNaN(value) || value < 0) {
+    throw new Error('Low-stock threshold must be a non-negative integer.');
+  }
+
+  if (isSupabaseConfigured()) {
+    const { error } = await supabase
+      .from('inventory')
+      .update({
+        low_stock_threshold: value,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', inventoryId);
+
+    if (error) {
+      throw new Error(error.message || 'Unable to update low-stock threshold.');
+    }
+    return { id: inventoryId, lowStockThreshold: value };
+  }
+
+  return { id: inventoryId, lowStockThreshold: value };
+}
+
+/**
  * Fetch inventory movement history
  */
 export async function getInventoryMovements(productId = null) {
   if (isSupabaseConfigured()) {
-    try {
-      let query = supabase
-        .from('inventory_movements')
-        .select(`
-          *,
-          product:products(id, name, sku)
-        `)
-        .order('created_at', { ascending: false })
-        .limit(100);
+    let query = supabase
+      .from('inventory_movements')
+      .select(`
+        *,
+        product:products(id, name, sku)
+      `)
+      .order('created_at', { ascending: false })
+      .limit(100);
 
-      if (productId) {
-        query = query.eq('product_id', productId);
-      }
-
-      const { data, error } = await query;
-      if (!error && data) {
-        return data.map((m) => ({
-          id: m.id,
-          inventoryId: m.inventory_id,
-          productId: m.product_id,
-          productName: m.product?.name || 'Nail Set',
-          sku: m.product?.sku || 'N/A',
-          previousQuantity: m.previous_quantity,
-          changeQuantity: m.change_quantity,
-          newQuantity: m.new_quantity,
-          movementType: m.movement_type,
-          reason: m.reason,
-          adminEmail: m.admin_id ? 'Authenticated Admin' : 'System',
-          createdAt: m.created_at,
-        }));
-      }
-    } catch (err) {
-      console.warn('[getInventoryMovements] Supabase query failed:', err);
+    if (productId) {
+      query = query.eq('product_id', productId);
     }
+
+    const { data, error } = await query;
+    if (error) {
+      throw new Error(error.message || 'Unable to load inventory movement history.');
+    }
+
+    return (data || []).map((m) => ({
+      id: m.id,
+      inventoryId: m.inventory_id,
+      productId: m.product_id,
+      productName: m.product?.name || 'Nail Set',
+      sku: m.product?.sku || 'N/A',
+      previousQuantity: m.previous_quantity,
+      changeQuantity: m.change_quantity,
+      newQuantity: m.new_quantity,
+      movementType: m.movement_type,
+      reason: m.reason,
+      adminEmail: m.admin_id ? 'Authenticated Staff' : 'System',
+      createdAt: m.created_at,
+    }));
   }
 
   const list = getLocalMovements();

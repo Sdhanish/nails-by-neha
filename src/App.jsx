@@ -6,23 +6,27 @@ import { CartProvider } from './context/CartContext';
 import { AuthProvider } from './context/AuthContext';
 import { ProductProvider } from './context/ProductContext';
 import { AdminAuthProvider } from './context/AdminAuthContext';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import AppRoutes from './routes/AppRoutes';
 
 export default function App() {
   return (
     <BrowserRouter>
       <ToastProvider>
-        <AdminAuthProvider>
-          <ProductProvider>
-            <WishlistProvider>
-              <CartProvider>
-                <AuthProvider>
-                  <AppRoutes />
-                </AuthProvider>
-              </CartProvider>
-            </WishlistProvider>
-          </ProductProvider>
-        </AdminAuthProvider>
+        {/* dhanish — 30-12-2026: Single Supabase AuthProvider above AdminAuthProvider for unified session */}
+        <AuthProvider>
+          <AdminAuthProvider>
+            <ProductProvider>
+              <WishlistProvider>
+                <CartProvider>
+                  <ErrorBoundary>
+                    <AppRoutes />
+                  </ErrorBoundary>
+                </CartProvider>
+              </WishlistProvider>
+            </ProductProvider>
+          </AdminAuthProvider>
+        </AuthProvider>
       </ToastProvider>
     </BrowserRouter>
   );

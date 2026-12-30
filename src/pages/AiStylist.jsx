@@ -84,10 +84,6 @@ export default function AiStylist() {
   const { addToast } = useToast();
   const fileInputRef = useRef(null);
 
-  if (typeof window !== 'undefined') {
-    window.__render3DNail = render3DNail;
-  }
-
   // 1. Photo Upload & Analysis States
   const [uploadedImage, setUploadedImage] = useState(null); // Active Aligned Preview Data URL
   const [rawUploadedImage, setRawUploadedImage] = useState(null); // Raw Unaligned Original Photo Data URL

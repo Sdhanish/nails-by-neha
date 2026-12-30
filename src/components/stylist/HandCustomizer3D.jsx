@@ -1149,7 +1149,6 @@ export default function HandCustomizer3D({
       nailMeshes: createdNails,
       naturalNailMat,
     };
-    window.__threeContext = threeContextRef.current;
 
     // Apply freshest props immediately
     const freshProps = latestPropsRef.current;

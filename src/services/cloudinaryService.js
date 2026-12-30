@@ -11,28 +11,52 @@
 const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || '';
 const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET || '';
 
+// dhanish — 30-12-2026: Strict client-side MIME & size validation before unsigned Cloudinary upload
+const ALLOWED_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
+const MAX_FILE_SIZE_BYTES = 10 * 1024 * 1024; // 10 MB
+
 export const isCloudinaryConfigured = () => {
   return Boolean(CLOUD_NAME && UPLOAD_PRESET && !CLOUD_NAME.includes('your-cloud'));
 };
 
+export function validateImageFile(file) {
+  if (!file) return 'No file selected.';
+  if (!ALLOWED_MIME_TYPES.has(file.type)) {
+    return `"${file.name}" is not a supported image format. Use JPG, PNG, or WebP.`;
+  }
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    return `"${file.name}" exceeds the 10 MB upload limit.`;
+  }
+  return null;
+}
+
 /**
- * Upload single image file to Cloudinary
+ * Upload single image file to Cloudinary using an unsigned, restricted upload preset.
+ * Never embeds or transmits Cloudinary API secrets in frontend code.
  */
 export async function uploadImageToCloudinary(file, { folder = 'nail-art-products', onProgress } = {}) {
-  // If not configured, provide realistic local simulation with FileReader
+  const validationError = validateImageFile(file);
+  if (validationError) {
+    throw new Error(validationError);
+  }
+
+  // If Cloudinary is not configured yet, return local preview data URL with clear warning
   if (!isCloudinaryConfigured()) {
-    console.info('[Cloudinary] Cloudinary not configured; using optimized local object URL.');
-    return new Promise((resolve) => {
+    console.info('[Cloudinary] Unsigned preset not configured; using local preview data URL.');
+    return new Promise((resolve, reject) => {
       const reader = new FileReader();
       reader.onload = () => {
         resolve({
           url: reader.result,
-          publicId: `local-demo-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
+          publicId: null,
+          altText: '',
           width: 1000,
           height: 1000,
           format: file.type.split('/')[1] || 'jpg',
+          isLocalPreview: true,
         });
       };
+      reader.onerror = () => reject(new Error('Failed to read local image file.'));
       reader.readAsDataURL(file);
     });
   }

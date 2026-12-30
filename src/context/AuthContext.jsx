@@ -1,149 +1,389 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+// dhanish — 30-12-2026: Single source of truth for Supabase Auth sessions & public.user_profiles synchronization
+
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
+import { supabase, isSupabaseConfigured } from '../services/supabase';
 import { useToast } from './ToastContext';
 
 const AuthContext = createContext(null);
 
-const DEFAULT_DEMO_USER = {
-  id: "user-demo-101",
-  name: "Ananya Sharma",
-  email: "ananya.sharma@example.com",
-  phone: "+91 98765 43210",
-  memberTier: "Muse Privé Gold",
-  points: 480,
-  joinedDate: "October 2025",
-  address: {
-    fullName: "Ananya Sharma",
-    street: "Flat 402, Lotus Blossom Residency, 12th Main",
-    city: "Bengaluru",
-    state: "Karnataka",
-    postalCode: "560038",
-    country: "India",
-  },
+const MANAGEMENT_ROLES = new Set(['manager', 'admin', 'super_admin']);
+
+const mapAuthErrorMessage = (error, fallback = 'Authentication failed. Please try again.') => {
+  const raw = (error?.message || '').toLowerCase();
+  if (raw.includes('invalid login credentials')) {
+    return 'Invalid email or password. Please check your credentials and try again.';
+  }
+  if (raw.includes('email not confirmed')) {
+    return 'Please confirm your email address using the link sent to your inbox before signing in.';
+  }
+  if (raw.includes('already registered') || raw.includes('already exists')) {
+    return 'An account with this email may already exist. Try signing in or resetting your password.';
+  }
+  if (raw.includes('rate limit') || raw.includes('too many requests')) {
+    return 'Too many attempts. Please wait a moment and try again.';
+  }
+  if (raw.includes('password should be at least')) {
+    return 'Password must be at least 6 characters long.';
+  }
+  return error?.message || fallback;
 };
 
-const INITIAL_DEMO_ORDERS = [
-  {
-    id: "MM-84920",
-    date: "18 Nov 2026",
-    status: "Delivered",
-    statusStep: 4, // 0: Placed, 1: Atelier Prep, 2: Shipped, 3: Out for Delivery, 4: Delivered
-    carrier: "BlueDart Express",
-    trackingNumber: "BD99482710IN",
-    subtotal: 1748,
-    discount: 175,
-    shipping: 0,
-    total: 1573,
-    paymentMethod: "UPI / Demo Pay",
-    shippingAddress: {
-      fullName: "Ananya Sharma",
-      street: "Flat 402, Lotus Blossom Residency, 12th Main",
-      city: "Bengaluru",
-      state: "Karnataka",
-      postalCode: "560038",
-    },
-    items: [
-      {
-        id: "prod-1",
-        slug: "blush-hour",
-        name: "Blush Hour",
-        shape: "Almond",
-        length: "Medium",
-        finish: "Glossy",
-        size: "M",
-        price: 799,
-        quantity: 1,
-        image: "https://images.unsplash.com/photo-1632345031435-8727f6897d53?auto=format&fit=crop&w=600&q=80",
-      },
-      {
-        id: "prod-7",
-        slug: "golden-hour",
-        name: "Golden Hour",
-        shape: "Almond",
-        length: "Medium",
-        finish: "Chrome",
-        size: "M",
-        price: 949,
-        quantity: 1,
-        image: "https://images.unsplash.com/photo-1604654894610-df63bc536371?auto=format&fit=crop&w=600&q=80",
-      },
-    ],
-    timeline: [
-      { step: "Order Placed", time: "18 Nov 2026, 11:30 AM", completed: true },
-      { step: "Artisan Inspection & Packaged", time: "18 Nov 2026, 04:15 PM", completed: true },
-      { step: "Dispatched from Bengaluru Atelier", time: "19 Nov 2026, 09:00 AM", completed: true },
-      { step: "Delivered & Signed", time: "20 Nov 2026, 02:45 PM", completed: true },
-    ],
-  },
-];
+async function fetchUserProfileWithRetry(userId, retries = 3, delayMs = 350) {
+  if (!supabase || !userId) return { profile: null, error: null };
+
+  let lastError = null;
+  for (let attempt = 0; attempt < retries; attempt += 1) {
+    const { data, error } = await supabase
+      .from('user_profiles')
+      .select('id, email, full_name, phone, avatar_url, role, permissions, is_active, created_at')
+      .eq('id', userId)
+      .maybeSingle();
+
+    if (data) return { profile: data, error: null };
+    if (error) lastError = error;
+
+    if (attempt < retries - 1) {
+      await new Promise((resolve) => setTimeout(resolve, delayMs));
+    }
+  }
+
+  return { profile: null, error: lastError };
+}
 
 export const AuthProvider = ({ children }) => {
   const { addToast } = useToast();
 
-  const [user, setUser] = useState(() => {
-    try {
-      const saved = localStorage.getItem('manimuse_user_v1');
-      return saved ? JSON.parse(saved) : DEFAULT_DEMO_USER;
-    } catch (e) {
-      return DEFAULT_DEMO_USER;
-    }
-  });
+  const [session, setSession] = useState(null);
+  const [authUser, setAuthUser] = useState(null);
+  const [profile, setProfile] = useState(null);
+  const [profileMissing, setProfileMissing] = useState(false);
+  const [isAccountInactive, setIsAccountInactive] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [authError, setAuthError] = useState(null);
 
+  // Guard against stale async profile responses overwriting a newer session
+  const syncRequestIdRef = useRef(0);
+
+  // Preserve existing local demo order helpers until Phase 08 DB checkout replaces them
   const [orders, setOrders] = useState(() => {
     try {
       const saved = localStorage.getItem('manimuse_orders_v1');
-      return saved ? JSON.parse(saved) : INITIAL_DEMO_ORDERS;
-    } catch (e) {
-      return INITIAL_DEMO_ORDERS;
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
     }
   });
-
-  useEffect(() => {
-    try {
-      if (user) {
-        localStorage.setItem('manimuse_user_v1', JSON.stringify(user));
-      } else {
-        localStorage.removeItem('manimuse_user_v1');
-      }
-    } catch (e) {
-      console.error('Failed to sync user', e);
-    }
-  }, [user]);
 
   useEffect(() => {
     try {
       localStorage.setItem('manimuse_orders_v1', JSON.stringify(orders));
-    } catch (e) {
-      console.error('Failed to sync orders', e);
+    } catch {
+      // ignore storage quota issues
     }
   }, [orders]);
 
-  const login = (email, password) => {
-    const newUser = {
-      ...DEFAULT_DEMO_USER,
-      email: email || DEFAULT_DEMO_USER.email,
+  const syncSessionAndProfile = useCallback(async (nextSession, { retries = 3 } = {}) => {
+    const requestId = ++syncRequestIdRef.current;
+
+    if (!nextSession?.user) {
+      if (requestId === syncRequestIdRef.current) {
+        setSession(null);
+        setAuthUser(null);
+        setProfile(null);
+        setProfileMissing(false);
+        setIsAccountInactive(false);
+        setLoading(false);
+      }
+      return { profile: null, inactive: false };
+    }
+
+    const { profile: fetchedProfile, error } = await fetchUserProfileWithRetry(
+      nextSession.user.id,
+      retries
+    );
+
+    if (requestId !== syncRequestIdRef.current) {
+      return { profile: null, stale: true };
+    }
+
+    if (error) {
+      setAuthError('Unable to load your account profile right now. Please try refreshing.');
+    }
+
+    if (fetchedProfile && fetchedProfile.is_active === false) {
+      setSession(null);
+      setAuthUser(null);
+      setProfile(null);
+      setProfileMissing(false);
+      setIsAccountInactive(true);
+      setAuthError('Your account is currently inactive. Please contact studio support.');
+      setLoading(false);
+      try {
+        await supabase?.auth.signOut();
+      } catch {
+        // ignore signOut failure on already-invalid session
+      }
+      return { profile: null, inactive: true };
+    }
+
+    setSession(nextSession);
+    setAuthUser(nextSession.user);
+    setProfile(fetchedProfile);
+    setProfileMissing(!fetchedProfile);
+    setIsAccountInactive(false);
+    setLoading(false);
+    return { profile: fetchedProfile, inactive: false };
+  }, []);
+
+  // Single Supabase Auth session listener for the entire application
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !supabase) {
+      setLoading(false);
+      return undefined;
+    }
+
+    let isMounted = true;
+
+    supabase.auth
+      .getSession()
+      .then(({ data, error }) => {
+        if (!isMounted) return;
+        if (error) {
+          setAuthError('Your previous session expired. Please sign in again.');
+          syncSessionAndProfile(null);
+          return;
+        }
+        syncSessionAndProfile(data?.session || null, { retries: 2 });
+      })
+      .catch(() => {
+        if (isMounted) syncSessionAndProfile(null);
+      });
+
+    const { data: authListener } = supabase.auth.onAuthStateChange((event, nextSession) => {
+      if (!isMounted) return;
+
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsPasswordRecovery(true);
+      } else if (event === 'SIGNED_OUT') {
+        setIsPasswordRecovery(false);
+      }
+
+      if (event === 'TOKEN_REFRESHED' && !nextSession) {
+        setAuthError('Your session has expired. Please sign in again.');
+      }
+
+      // Defer DB fetch slightly outside the synchronous auth callback to avoid lock contention
+      setTimeout(() => {
+        if (isMounted) {
+          syncSessionAndProfile(nextSession, { retries: event === 'SIGNED_IN' ? 4 : 2 });
+        }
+      }, 0);
+    });
+
+    return () => {
+      isMounted = false;
+      authListener?.subscription?.unsubscribe();
     };
-    setUser(newUser);
+  }, [syncSessionAndProfile]);
+
+  const refreshProfile = useCallback(async () => {
+    if (!session?.user) return null;
+    const result = await syncSessionAndProfile(session, { retries: 2 });
+    return result?.profile || null;
+  }, [session, syncSessionAndProfile]);
+
+  const login = async (email, password) => {
+    setAuthError(null);
+    setIsAccountInactive(false);
+
+    if (!isSupabaseConfigured() || !supabase) {
+      const msg = 'Authentication service is not configured in this environment.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail || !password) {
+      const msg = 'Please enter both email and password.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: cleanEmail,
+      password,
+    });
+
+    if (error) {
+      const msg = mapAuthErrorMessage(error);
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const syncRes = await syncSessionAndProfile(data.session, { retries: 3 });
+    if (syncRes?.inactive) {
+      const msg = 'Your account is currently inactive. Please contact studio support.';
+      return { success: false, error: msg };
+    }
+
     addToast('Signed in successfully', 'success');
-    return true;
+    return { success: true, session: data.session, profile: syncRes?.profile || null };
   };
 
-  const register = (userData) => {
-    const newUser = {
-      ...DEFAULT_DEMO_USER,
-      name: userData.name || 'New Muse Member',
-      email: userData.email,
-      phone: userData.phone || '+91 99999 00000',
+  const register = async ({ name, email, phone, password }) => {
+    setAuthError(null);
+    setIsAccountInactive(false);
+
+    if (!isSupabaseConfigured() || !supabase) {
+      const msg = 'Authentication service is not configured in this environment.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const cleanEmail = (email || '').trim().toLowerCase();
+    const cleanName = (name || '').trim();
+    const cleanPhone = (phone || '').trim();
+
+    if (!cleanName || !cleanEmail || !password) {
+      const msg = 'Please fill in your name, email, and password.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    if (password.length < 6) {
+      const msg = 'Password must be at least 6 characters long.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const { data, error } = await supabase.auth.signUp({
+      email: cleanEmail,
+      password,
+      options: {
+        emailRedirectTo: `${window.location.origin}/login`,
+        data: {
+          full_name: cleanName,
+          phone: cleanPhone || undefined,
+        },
+      },
+    });
+
+    if (error) {
+      const msg = mapAuthErrorMessage(error);
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    // Supabase returns empty identities array when an account already exists (anti-enumeration behavior)
+    const isExistingAccount = Array.isArray(data?.user?.identities) && data.user.identities.length === 0;
+    if (isExistingAccount) {
+      const msg = 'If an account with this email is not already registered, a confirmation link has been sent. Otherwise, please sign in or reset your password.';
+      return { success: true, requiresEmailConfirmation: true, message: msg };
+    }
+
+    if (data?.session) {
+      await syncSessionAndProfile(data.session, { retries: 4 });
+      addToast('Welcome to Nails & Lashes by Neha!', 'success');
+      return { success: true, requiresEmailConfirmation: false };
+    }
+
+    return {
+      success: true,
+      requiresEmailConfirmation: true,
+      message: 'Account created! Please check your email inbox to confirm your address before signing in.',
     };
-    setUser(newUser);
-    addToast('Welcome to Nails & Lashes by Neha Studio!', 'success');
-    return true;
   };
 
-  const logout = () => {
-    setUser(null);
+  const requestPasswordReset = async (email) => {
+    setAuthError(null);
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Authentication service is not configured.' };
+    }
+
+    const cleanEmail = (email || '').trim().toLowerCase();
+    if (!cleanEmail) {
+      return { success: false, error: 'Please enter your email address.' };
+    }
+
+    const { error } = await supabase.auth.resetPasswordForEmail(cleanEmail, {
+      redirectTo: `${window.location.origin}/reset-password`,
+    });
+
+    if (error) {
+      const msg = mapAuthErrorMessage(error, 'Unable to send reset email right now.');
+      return { success: false, error: msg };
+    }
+
+    // Generic response avoids enumerating registered email addresses
+    return {
+      success: true,
+      message: 'If an account exists for that email, a password reset link has been sent.',
+    };
+  };
+
+  const updatePassword = async (newPassword) => {
+    setAuthError(null);
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Authentication service is not configured.' };
+    }
+    if (!newPassword || newPassword.length < 6) {
+      return { success: false, error: 'Password must be at least 6 characters long.' };
+    }
+
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    if (error) {
+      const msg = mapAuthErrorMessage(error, 'Could not update password.');
+      return { success: false, error: msg };
+    }
+
+    setIsPasswordRecovery(false);
+    addToast('Password updated successfully', 'success');
+    return { success: true };
+  };
+
+  // Prepared for Google OAuth once enabled in Supabase Dashboard
+  const signInWithGoogle = async (redirectPath = '/account') => {
+    setAuthError(null);
+    if (!isSupabaseConfigured() || !supabase) {
+      return { success: false, error: 'Authentication service is not configured.' };
+    }
+
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${window.location.origin}${redirectPath}`,
+      },
+    });
+
+    if (error) {
+      const msg = mapAuthErrorMessage(error, 'Google sign-in is not currently available.');
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+    return { success: true };
+  };
+
+  const logout = async () => {
+    setAuthError(null);
+    setIsPasswordRecovery(false);
+    if (supabase) {
+      try {
+        await supabase.auth.signOut();
+      } catch {
+        // still clear local state below
+      }
+    }
+    syncRequestIdRef.current += 1;
+    setSession(null);
+    setAuthUser(null);
+    setProfile(null);
+    setProfileMissing(false);
+    setIsAccountInactive(false);
     addToast('Signed out', 'info');
   };
 
+  // Legacy local order helpers preserved until Phase 08 checkout replaces them
   const placeOrder = (orderData) => {
     const orderId = `MM-${Math.floor(10000 + Math.random() * 90000)}`;
     const newOrder = {
@@ -158,7 +398,7 @@ export const AuthProvider = ({ children }) => {
       shipping: orderData.shippingFee || 0,
       total: orderData.total,
       paymentMethod: orderData.paymentMethod || 'Online UPI / Card (Demo)',
-      shippingAddress: orderData.shippingAddress || (user ? user.address : {}),
+      shippingAddress: orderData.shippingAddress || {},
       items: orderData.items,
       timeline: [
         { step: 'Order Placed & Confirmed', time: 'Just now', completed: true },
@@ -167,23 +407,57 @@ export const AuthProvider = ({ children }) => {
         { step: 'Expected Delivery', time: 'In 2-3 business days', completed: false },
       ],
     };
-
     setOrders((prev) => [newOrder, ...prev]);
     return newOrder;
   };
 
-  const getOrderById = (id) => {
-    return orders.find((o) => o.id === id);
-  };
+  const getOrderById = (id) => orders.find((o) => o.id === id);
+
+  // Normalized user object preserving existing consumer prop expectations (name, email, phone, role)
+  const isAuthenticated = Boolean(session?.user && !isAccountInactive);
+  const user = isAuthenticated
+    ? {
+        id: authUser.id,
+        email: profile?.email || authUser.email || '',
+        name: profile?.full_name || authUser.user_metadata?.full_name || authUser.email?.split('@')[0] || 'Member',
+        fullName: profile?.full_name || authUser.user_metadata?.full_name || '',
+        phone: profile?.phone || authUser.phone || authUser.user_metadata?.phone || '',
+        avatarUrl: profile?.avatar_url || null,
+        role: profile?.role || 'customer',
+        permissions: Array.isArray(profile?.permissions) ? profile.permissions : [],
+        isActive: profile ? profile.is_active !== false : true,
+        joinedDate: profile?.created_at
+          ? new Date(profile.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' })
+          : '',
+      }
+    : null;
+
+  const isManagementUser = Boolean(
+    isAuthenticated && profile && profile.is_active === true && MANAGEMENT_ROLES.has(profile.role)
+  );
 
   return (
     <AuthContext.Provider
       value={{
+        session,
+        authUser,
+        profile,
         user,
-        isAuthenticated: !!user,
+        isAuthenticated,
+        isManagementUser,
+        profileMissing,
+        isAccountInactive,
+        isPasswordRecovery,
+        loading,
+        authError,
+        setAuthError,
         login,
         register,
         logout,
+        refreshProfile,
+        requestPasswordReset,
+        updatePassword,
+        signInWithGoogle,
         orders,
         placeOrder,
         getOrderById,

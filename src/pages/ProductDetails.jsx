@@ -231,20 +231,29 @@ export default function ProductDetails() {
               {product.name}
             </h1>
 
-            {/* Ratings & Stock */}
-            <div className="flex items-center gap-3 text-xs pt-1">
-              <div className="flex items-center gap-1 text-amber-500">
-                <Star className="w-4 h-4 fill-current" />
-                <span className="font-bold text-[#1E1A1D]">{product.rating}</span>
-              </div>
-              <span className="text-[#6E6368]">
-                ({product.reviewCount} demonstration reviews)
-              </span>
-              <span className="text-[#EDE4E6]">|</span>
-              <span className="text-emerald-700 font-medium flex items-center gap-1">
-                <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                In Stock ({product.stock} sets left)
-              </span>
+            {/* Availability & Verified Ratings (never displays fabricated reviews) */}
+            <div className="flex flex-wrap items-center gap-3 text-xs pt-1">
+              {product.rating !== null && product.reviewCount > 0 && (
+                <>
+                  <div className="flex items-center gap-1 text-amber-500">
+                    <Star className="w-4 h-4 fill-current" />
+                    <span className="font-bold text-[#1E1A1D]">{product.rating}</span>
+                  </div>
+                  <span className="text-[#6E6368]">({product.reviewCount} verified reviews)</span>
+                  <span className="text-[#EDE4E6]">|</span>
+                </>
+              )}
+              {product.inStock === false || product.stock === 0 ? (
+                <span className="text-[#BE123C] font-medium flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#BE123C]" />
+                  Currently Out of Stock
+                </span>
+              ) : (
+                <span className="text-[#0F766E] font-medium flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-[#0F766E]" />
+                  Available
+                </span>
+              )}
             </div>
 
             {/* Pricing */}

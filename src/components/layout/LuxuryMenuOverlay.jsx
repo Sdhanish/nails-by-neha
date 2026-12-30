@@ -8,15 +8,16 @@ import { useCart } from '../../context/CartContext';
 import { useAuth } from '../../context/AuthContext';
 import InstagramIcon from '../common/InstagramIcon';
 
+// dhanish — 30-12-2026: Verified storefront navigation links (zero dead anchors)
 const ESSENTIAL_NAV_LINKS = [
   { label: 'home', path: '/' },
-  { label: 'ai stylist ✨', path: '/ai-stylist' },
-  { label: 'shop all', path: '/shop' },
-  { label: 'collections', path: '/shop?category=bundles' },
-  { label: 'press-on nails', path: '/category/press-on-nails' },
-  { label: 'nail care', path: '/category/nail-care' },
-  { label: 'accessories', path: '/category/accessories' },
-  { label: 'our story', path: '/#story' },
+  { label: 'shop nails', path: '/shop' },
+  { label: 'collections', path: '/collections' },
+  { label: 'custom nails', path: '/custom-order' },
+  { label: 'ai nail stylist ✨', path: '/ai-stylist' },
+  { label: 'nail match quiz', path: '/find-your-match' },
+  { label: 'about us', path: '/about' },
+  { label: 'contact', path: '/contact' },
 ];
 
 export default function LuxuryMenuOverlay({ isOpen, onClose }) {

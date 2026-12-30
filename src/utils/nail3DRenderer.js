@@ -493,7 +493,3 @@ export function get3DNailsSet({ shape = 'Almond', length = 'Medium', color = '#E
   }
   return res;
 }
-
-if (typeof window !== 'undefined') {
-  window.__render3DNail = render3DNail;
-}

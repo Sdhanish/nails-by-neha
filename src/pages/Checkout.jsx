@@ -34,6 +34,24 @@ export default function Checkout() {
   const { addToast } = useToast();
   const navigate = useNavigate();
 
+  // dhanish — 30-12-2026: Keep all useState hooks unconditional before empty-cart return
+  const [formData, setFormData] = useState({
+    email: user?.email || '',
+    phone: user?.phone || '',
+    fullName: user?.name || '',
+    street: user?.address?.street || '',
+    city: user?.address?.city || '',
+    state: user?.address?.state || 'Karnataka',
+    postalCode: user?.address?.postalCode || '',
+    country: 'India',
+  });
+
+  const [shippingMethod, setShippingMethod] = useState('express');
+  const [paymentMethod, setPaymentMethod] = useState('upi');
+  const [upiId, setUpiId] = useState('ananya@okhdfcbank');
+  const [couponInput, setCouponInput] = useState('');
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
   // Redirect if cart is empty
   if (items.length === 0) {
     return (
@@ -51,24 +69,6 @@ export default function Checkout() {
       </div>
     );
   }
-
-  // Form State
-  const [formData, setFormData] = useState({
-    email: user?.email || '',
-    phone: user?.phone || '',
-    fullName: user?.name || '',
-    street: user?.address?.street || '',
-    city: user?.address?.city || '',
-    state: user?.address?.state || 'Karnataka',
-    postalCode: user?.address?.postalCode || '',
-    country: 'India',
-  });
-
-  const [shippingMethod, setShippingMethod] = useState('express');
-  const [paymentMethod, setPaymentMethod] = useState('upi');
-  const [upiId, setUpiId] = useState('ananya@okhdfcbank');
-  const [couponInput, setCouponInput] = useState('');
-  const [isSubmitting, setIsSubmitting] = useState(false);
 
   const handleChange = (e) => {
     const { name, value } = e.target;

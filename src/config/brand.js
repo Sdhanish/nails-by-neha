@@ -36,16 +36,15 @@ export const BRAND_CONFIG = {
     estimatedDays: "2 - 4 Business Days",
   },
 
-  // Announcements
+  // dhanish — 30-12-2026: Truthful brand announcements (zero invented discounts or promotions)
   announcements: [
-    "A little luxury, delivered to your fingertips.",
+    "Handcrafted salon-grade press-on nails & bespoke lash artistry.",
     "Follow our latest studio looks on Instagram @nails_by_nehaaaaa",
-    "Complimentary luxury prep kit included with every press-on order.",
-    "Free standard delivery across India on orders above ₹799.",
-    "Use code NEHA10 for 10% off your first set.",
+    "Try our upload-first AI Nail Stylist to preview shapes & finishes.",
+    "Custom press-on nail sets crafted to your exact measurements.",
   ],
 
-  // Promotional coupons for demo checkout
+  // Legacy demo coupon map retained only for pre-Phase-08 CartContext compatibility
   coupons: {
     NEHA10: { discountPercent: 10, description: "10% off your order" },
     MUSE10: { discountPercent: 10, description: "10% off your order" },
@@ -53,12 +52,12 @@ export const BRAND_CONFIG = {
     FREESHIP: { freeShipping: true, description: "Complimentary shipping" },
   },
 
-  // Contact placeholders
+  // Configurable studio contact details (location kept configurable until studio address is confirmed)
   contact: {
     email: "concierge@nailsbyneha.com",
-    phone: "+91 98765 43210",
+    phone: "",
     hours: "Mon – Sat: 10:00 AM – 7:00 PM IST",
-    address: "Studio Atelier, Bangalore, Karnataka",
+    address: "Studio location shared upon appointment confirmation",
   },
 
   social: {

@@ -15,13 +15,16 @@ export default function ProductCard({ product, onTryDesign }) {
   const [justAdded, setJustAdded] = useState(false);
 
   const isFavorited = isInWishlist(product.id);
-  const discountPercent = product.originalPrice
-    ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
-    : null;
+  const isOutOfStock = product.inStock === false || product.stock === 0;
+  const discountPercent =
+    product.originalPrice && product.originalPrice > product.price
+      ? Math.round(((product.originalPrice - product.price) / product.originalPrice) * 100)
+      : null;
 
   const handleQuickAdd = (e) => {
     e.preventDefault();
     e.stopPropagation();
+    if (isOutOfStock) return;
     addToCart(product, {}, 1);
     setJustAdded(true);
     setTimeout(() => setJustAdded(false), 1800);
@@ -82,15 +85,20 @@ export default function ProductCard({ product, onTryDesign }) {
             </div>
           )}
 
-          {/* Badges in Lowercase Refined Plus Jakarta Sans */}
+          {/* Badges with WCAG AA accessible contrast */}
           <div className="absolute top-2.5 left-2.5 sm:top-3.5 sm:left-3.5 flex flex-col gap-1 z-10 pointer-events-none">
-            {product.badge && (
+            {isOutOfStock && (
+              <span className="bg-[#1E1A1D]/90 text-white text-[9px] sm:text-[10px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-full">
+                out of stock
+              </span>
+            )}
+            {!isOutOfStock && product.badge && (
               <span className="bg-[#1E1A1D]/90 backdrop-blur-md text-white text-[9px] sm:text-[10px] font-medium lowercase tracking-[-0.01em] px-2 py-0.5 sm:px-2.5 sm:py-1 rounded-full shadow-2xs">
                 {product.badge.toLowerCase()}
               </span>
             )}
-            {discountPercent && (
-              <span className="bg-[#E85D75] text-white text-[9px] sm:text-[10px] font-semibold lowercase tracking-[-0.01em] px-1.5 py-0.5 sm:px-2 sm:py-0.5 rounded-full shadow-2xs w-fit">
+            {!isOutOfStock && discountPercent && (
+              <span className="bg-[#C43B55] text-white text-[9px] sm:text-[10px] font-semibold lowercase tracking-[-0.01em] px-2 py-0.5 rounded-full shadow-2xs w-fit">
                 save {discountPercent}%
               </span>
             )}

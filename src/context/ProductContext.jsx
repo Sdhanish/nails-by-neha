@@ -1,49 +1,69 @@
+// dhanish — 30-12-2026: Supabase-authoritative ProductContext (never uses mock/localStorage products when Supabase is configured)
+
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { getProducts, getCategories, getProductBySlug as fetchBySlug, getLocalProducts } from '../services/productService';
+import {
+  getProducts,
+  getCategories,
+  getCollections,
+  getLocalProducts,
+} from '../services/productService';
+import { isSupabaseConfigured } from '../services/supabase';
+import { useAdminAuth } from './AdminAuthContext';
 
 const ProductContext = createContext(null);
 
 export const ProductProvider = ({ children }) => {
+  const { isAdminAuthenticated } = useAdminAuth();
+  const useCloud = isSupabaseConfigured();
+
   const [products, setProducts] = useState(() => {
+    if (useCloud) return [];
     try {
-      const items = getLocalProducts();
-      return items.filter((p) => p.status === 'Active');
+      return getLocalProducts().filter((p) => p.status === 'Active');
     } catch {
       return [];
     }
   });
+
   const [allAdminProducts, setAllAdminProducts] = useState(() => {
+    if (useCloud) return [];
     try {
       return getLocalProducts();
     } catch {
       return [];
     }
   });
+
   const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [collections, setCollections] = useState([]);
+  const [loading, setLoading] = useState(useCloud);
   const [error, setError] = useState(null);
 
-  // Fetch both published storefront products and admin products
   const refreshProducts = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
-      const [pubProds, adminProds, cats] = await Promise.all([
+      const tasks = [
         getProducts({ isAdmin: false }),
-        getProducts({ isAdmin: true }),
         getCategories(),
-      ]);
+        getCollections(),
+      ];
+      if (isAdminAuthenticated) {
+        tasks.push(getProducts({ isAdmin: true }));
+      }
+
+      const [pubProds, cats, cols, adminProds] = await Promise.all(tasks);
 
       setProducts(pubProds);
-      setAllAdminProducts(adminProds);
       setCategories(cats);
-      setError(null);
+      setCollections(cols);
+      setAllAdminProducts(isAdminAuthenticated ? adminProds || [] : pubProds);
     } catch (err) {
-      console.error('[ProductContext.refreshProducts error]', err);
-      setError(err.message || 'Failed to load products');
+      setError(err.message || 'Unable to load storefront catalogue right now.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [isAdminAuthenticated]);
 
   useEffect(() => {
     refreshProducts();
@@ -53,34 +73,30 @@ export const ProductProvider = ({ children }) => {
     (slug) => {
       if (!slug) return null;
       const targetSlug = slug.toLowerCase();
-      // Synchronous local storage check first for real-time consistency
-      try {
-        const local = getLocalProducts();
-        const localFound = local.find((p) => p.slug?.toLowerCase() === targetSlug);
-        if (localFound) return localFound;
-      } catch {}
-      // Fallback to in-memory state
-      const found =
+      return (
         allAdminProducts.find((p) => p.slug?.toLowerCase() === targetSlug) ||
-        products.find((p) => p.slug?.toLowerCase() === targetSlug);
-      return found || null;
+        products.find((p) => p.slug?.toLowerCase() === targetSlug) ||
+        null
+      );
     },
     [allAdminProducts, products]
   );
 
   const getProductById = useCallback(
-    (id) => {
-      return allAdminProducts.find((p) => p.id === id) || products.find((p) => p.id === id) || null;
-    },
+    (id) =>
+      allAdminProducts.find((p) => p.id === id) ||
+      products.find((p) => p.id === id) ||
+      null,
     [allAdminProducts, products]
   );
 
   return (
     <ProductContext.Provider
       value={{
-        products, // Published Active products for customer storefront
-        allAdminProducts, // All products (Draft, Active, Archived) for Admin
+        products,
+        allAdminProducts,
         categories,
+        collections,
         loading,
         error,
         refreshProducts,

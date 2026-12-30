@@ -1,160 +1,100 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
-import { supabase, isSupabaseConfigured } from '../services/supabase';
+// dhanish — 30-12-2026: AdminAuthContext exposing authoritative RBAC role & granular permission helpers
+
+import React, { createContext, useContext, useState, useCallback } from 'react';
+import { useAuth } from './AuthContext';
+import {
+  ROLES,
+  isAdminProfile,
+  isManagementProfile,
+  isSuperAdminProfile,
+  profileHasPermission,
+} from '../utils/rbac';
 
 const AdminAuthContext = createContext(null);
 
-const DEMO_ADMIN_KEY = 'nln_admin_auth_session_v2';
-
-const DEFAULT_DEMO_ADMIN = {
-  id: 'admin-neha-001',
-  email: 'admin@nailsbyneha.com',
-  fullName: 'Neha Sharma',
-  role: 'super_admin',
-  title: 'Atelier Founder & Master Stylist',
-};
-
 export const AdminAuthProvider = ({ children }) => {
-  const [adminUser, setAdminUser] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState(null);
+  const {
+    profile,
+    isAuthenticated,
+    loading: authLoading,
+    login: baseLogin,
+    logout: baseLogout,
+  } = useAuth();
 
-  // Restore session on mount
-  useEffect(() => {
-    async function restoreSession() {
-      setLoading(true);
+  const [adminError, setAdminError] = useState(null);
+  const [submitting, setSubmitting] = useState(false);
 
-      if (isSupabaseConfigured()) {
-        try {
-          const { data: sessionData } = await supabase.auth.getSession();
-          if (sessionData?.session?.user) {
-            const user = sessionData.session.user;
+  const isManagementUser = Boolean(isAuthenticated && isManagementProfile(profile));
 
-            // Verify admin profile in public.admin_profiles
-            const { data: profile } = await supabase
-              .from('admin_profiles')
-              .select('*')
-              .eq('id', user.id)
-              .single();
-
-            if (profile && profile.is_active) {
-              setAdminUser({
-                id: user.id,
-                email: user.email,
-                fullName: profile.full_name || 'Admin',
-                role: profile.role || 'admin',
-              });
-              setLoading(false);
-              return;
-            }
-          }
-        } catch (err) {
-          console.warn('[AdminAuth] Supabase session check error:', err);
-        }
-      }
-
-      // Check local storage demo session
-      try {
-        const stored = localStorage.getItem(DEMO_ADMIN_KEY);
-        if (stored) {
-          setAdminUser(JSON.parse(stored));
-        }
-      } catch (err) {
-        console.error('[AdminAuth] Local session restore error', err);
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    restoreSession();
-  }, []);
-
-  /**
-   * Admin Login
-   */
-  const login = async (email, password) => {
-    setAuthError(null);
-    setLoading(true);
-
-    if (isSupabaseConfigured()) {
-      try {
-        const { data: authData, error: authErr } = await supabase.auth.signInWithPassword({
-          email: email.trim(),
-          password,
-        });
-
-        if (authErr) throw authErr;
-
-        // Verify admin profile
-        const { data: profile, error: profErr } = await supabase
-          .from('admin_profiles')
-          .select('*')
-          .eq('id', authData.user.id)
-          .single();
-
-        if (profErr || !profile || !profile.is_active) {
-          await supabase.auth.signOut();
-          throw new Error('Access denied: This user account does not have administrator privileges.');
-        }
-
-        const userObj = {
-          id: authData.user.id,
-          email: authData.user.email,
+  const adminUser =
+    isManagementUser && profile
+      ? {
+          id: profile.id,
+          email: profile.email,
           fullName: profile.full_name || 'Administrator',
-          role: profile.role || 'admin',
-        };
+          role: profile.role,
+          permissions: Array.isArray(profile.permissions) ? profile.permissions : [],
+          isActive: profile.is_active === true,
+        }
+      : null;
 
-        setAdminUser(userObj);
-        setLoading(false);
-        return { success: true, user: userObj };
-      } catch (err) {
-        setLoading(false);
-        setAuthError(err.message || 'Authentication failed');
-        return { success: false, error: err.message };
+  const hasPermission = useCallback(
+    (permission) => profileHasPermission(profile, permission),
+    [profile]
+  );
+
+  const login = async (email, password) => {
+    setAdminError(null);
+    setSubmitting(true);
+
+    try {
+      const res = await baseLogin(email, password);
+      if (!res.success) {
+        setAdminError(res.error || 'Authentication failed.');
+        return { success: false, error: res.error };
       }
-    }
 
-    // Local Demo / Offline Admin Login
-    // Allows testing the admin dashboard immediately
-    if (
-      email.toLowerCase().trim() === 'admin@nailsbyneha.com' &&
-      password === 'Admin@Neha2026!'
-    ) {
-      const userObj = { ...DEFAULT_DEMO_ADMIN };
-      setAdminUser(userObj);
-      localStorage.setItem(DEMO_ADMIN_KEY, JSON.stringify(userObj));
-      setLoading(false);
-      return { success: true, user: userObj };
-    } else {
-      setLoading(false);
-      const msg = 'Invalid credentials. Use admin@nailsbyneha.com / Admin@Neha2026!';
-      setAuthError(msg);
-      return { success: false, error: msg };
+      const loadedProfile = res.profile;
+      if (!isManagementProfile(loadedProfile)) {
+        await baseLogout();
+        const msg = 'Access denied: This account does not have active management privileges.';
+        setAdminError(msg);
+        return { success: false, error: msg };
+      }
+
+      return {
+        success: true,
+        user: {
+          id: loadedProfile.id,
+          email: loadedProfile.email,
+          fullName: loadedProfile.full_name || 'Administrator',
+          role: loadedProfile.role,
+          permissions: Array.isArray(loadedProfile.permissions) ? loadedProfile.permissions : [],
+        },
+      };
+    } finally {
+      setSubmitting(false);
     }
   };
 
-  /**
-   * Admin Logout
-   */
   const logout = async () => {
-    if (isSupabaseConfigured()) {
-      try {
-        await supabase.auth.signOut();
-      } catch (err) {
-        console.error('[AdminAuth] Sign out error:', err);
-      }
-    }
-    setAdminUser(null);
-    localStorage.removeItem(DEMO_ADMIN_KEY);
+    setAdminError(null);
+    await baseLogout();
   };
 
   return (
     <AdminAuthContext.Provider
       value={{
         adminUser,
-        isAdminAuthenticated: Boolean(adminUser),
+        isAdminAuthenticated: Boolean(isAuthenticated && adminUser),
         adminRole: adminUser?.role || null,
-        loading,
-        authError,
+        permissions: adminUser?.permissions || [],
+        isSuperAdmin: isSuperAdminProfile(profile),
+        isAdmin: isAdminProfile(profile),
+        isManager: Boolean(adminUser && adminUser.role === ROLES.MANAGER),
+        hasPermission,
+        loading: authLoading || submitting,
+        authError: adminError,
         login,
         logout,
       }}

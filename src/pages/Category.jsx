@@ -1,7 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { useParams, Link, Navigate } from 'react-router-dom';
-import { getCategoryBySlug, CATEGORIES } from '../data/categories';
-import { getProductsByCategory } from '../data/products';
+import { getCategoryBySlug } from '../data/categories';
 import { useProducts } from '../context/ProductContext';
 import ProductCard from '../components/products/ProductCard';
 import Breadcrumbs from '../components/common/Breadcrumbs';
@@ -10,23 +9,40 @@ import { Search as SearchIcon, X, SlidersHorizontal, Sparkles } from 'lucide-rea
 
 export default function Category() {
   const { categorySlug } = useParams();
-  const category = getCategoryBySlug(categorySlug);
+  const { products, categories: dbCategories, loading } = useProducts();
 
-  // If invalid category, navigate to shop
-  if (!category) {
-    return <Navigate to="/shop" replace />;
-  }
-
-  const { products } = useProducts();
-  const allCategoryProducts = useMemo(() => {
-    const list = products.filter((p) => p.status === 'Active' && (p.category === category.slug || (p.categoryName && p.categoryName.toLowerCase() === category.name.toLowerCase())));
-    return list.length > 0 ? list : getProductsByCategory(category.slug);
-  }, [products, category]);
+  // dhanish — 30-12-2026: Resolve category from live Supabase categories first, then fallback metadata
+  const category = useMemo(() => {
+    const fromDb = (dbCategories || []).find(
+      (c) => c.slug?.toLowerCase() === (categorySlug || '').toLowerCase()
+    );
+    if (fromDb) {
+      return {
+        slug: fromDb.slug,
+        name: fromDb.name,
+        editorialTitle: fromDb.name,
+        description: fromDb.description || `Explore our handcrafted ${fromDb.name.toLowerCase()} collection.`,
+        image: fromDb.image_url || '',
+        highlight: 'Handcrafted salon-grade finish',
+      };
+    }
+    return getCategoryBySlug(categorySlug);
+  }, [dbCategories, categorySlug]);
 
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedShape, setSelectedShape] = useState('all');
   const [selectedFinish, setSelectedFinish] = useState('all');
   const [sortBy, setSortBy] = useState('featured');
+
+  const allCategoryProducts = useMemo(() => {
+    if (!category) return [];
+    return products.filter(
+      (p) =>
+        p.status === 'Active' &&
+        (p.category === category.slug ||
+          (p.categoryName && p.categoryName.toLowerCase() === category.name.toLowerCase()))
+    );
+  }, [products, category]);
 
   const shapes = ['Almond', 'Square', 'Oval', 'Coffin', 'Stiletto'];
   const finishes = ['Glossy', 'Matte', 'Chrome', 'Glitter', 'French', 'Nude'];
@@ -83,6 +99,11 @@ export default function Category() {
 
     return result;
   }, [allCategoryProducts, searchQuery, selectedShape, selectedFinish, sortBy]);
+
+  // If invalid category, navigate to shop
+  if (!category) {
+    return <Navigate to="/shop" replace />;
+  }
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-8">

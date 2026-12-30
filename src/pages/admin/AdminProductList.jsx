@@ -23,12 +23,14 @@ import {
 
 export default function AdminProductList() {
   const navigate = useNavigate();
-  const { allAdminProducts, categories, loading, refreshProducts } = useProducts();
+  const { allAdminProducts, categories, collections, loading, error, refreshProducts } = useProducts();
   const { addToast } = useToast();
 
   const [search, setSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('all');
+  const [selectedCollection, setSelectedCollection] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
+  const [selectedStock, setSelectedStock] = useState('all');
   const [sortBy, setSortBy] = useState('newest');
   const [page, setPage] = useState(1);
   const pageSize = 10;
@@ -62,8 +64,27 @@ export default function AdminProductList() {
       );
     }
 
+    if (selectedCollection !== 'all') {
+      list = list.filter(
+        (p) =>
+          (p.collection || '').toLowerCase() === selectedCollection.toLowerCase() ||
+          p.collectionId === selectedCollection
+      );
+    }
+
     if (selectedStatus !== 'all') {
       list = list.filter((p) => p.status === selectedStatus);
+    }
+
+    if (selectedStock !== 'all') {
+      list = list.filter((p) => {
+        const stock = Number(p.stock ?? 0);
+        const threshold = Number(p.lowStockThreshold ?? 5);
+        if (selectedStock === 'out') return stock <= 0;
+        if (selectedStock === 'low') return stock > 0 && stock <= threshold;
+        if (selectedStock === 'in') return stock > threshold;
+        return true;
+      });
     }
 
     if (sortBy === 'price-low') {
@@ -77,13 +98,28 @@ export default function AdminProductList() {
     }
 
     return list;
-  }, [allAdminProducts, search, selectedCategory, selectedStatus, sortBy]);
+  }, [allAdminProducts, search, selectedCategory, selectedCollection, selectedStatus, selectedStock, sortBy]);
 
   const totalPages = Math.ceil(filteredProducts.length / pageSize) || 1;
   const paginatedProducts = useMemo(() => {
     const start = (page - 1) * pageSize;
     return filteredProducts.slice(start, start + pageSize);
   }, [filteredProducts, page, pageSize]);
+
+  // Handle Publish / Unpublish toggle (Active <-> Draft)
+  const handleTogglePublish = async (product) => {
+    const newStatus = product.status === 'Active' ? 'Draft' : 'Active';
+    try {
+      await updateProduct(product.id, { status: newStatus });
+      await refreshProducts();
+      addToast(
+        `Product "${product.name}" ${newStatus === 'Active' ? 'published to storefront' : 'unpublished to draft'}!`,
+        'success'
+      );
+    } catch (err) {
+      addToast(`Failed to update publication status: ${err.message}`, 'error');
+    }
+  };
 
   // Handle Archive / Restore toggle
   const handleToggleArchive = async (product) => {
@@ -138,11 +174,27 @@ export default function AdminProductList() {
         </Link>
       </div>
 
+      {error && (
+        <div className="p-4 rounded-2xl bg-red-50 border border-red-200 text-red-800 text-xs flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <AlertCircle className="w-4 h-4 shrink-0 text-red-600" />
+            <span>Unable to load catalog: {error}</span>
+          </div>
+          <button
+            type="button"
+            onClick={refreshProducts}
+            className="px-3 py-1.5 rounded-xl bg-white border border-red-200 text-red-700 font-semibold hover:bg-red-100 cursor-pointer shrink-0"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
       {/* FILTER & SEARCH TOOLBAR */}
       <div className="p-4 rounded-3xl bg-white border border-[#F0E6E5] shadow-2xs space-y-3">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3">
           {/* Search */}
-          <div className="relative">
+          <div className="relative sm:col-span-2 lg:col-span-1 xl:col-span-2">
             <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-[#A89FA4]">
               <Search className="w-4 h-4" />
             </div>
@@ -165,6 +217,7 @@ export default function AdminProductList() {
               setSelectedCategory(e.target.value);
               setPage(1);
             }}
+            aria-label="Filter by category"
             className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
           >
             <option value="all">All Categories</option>
@@ -175,25 +228,45 @@ export default function AdminProductList() {
             ))}
           </select>
 
-          {/* Status Filter */}
+          {/* Collection Filter */}
           <select
-            value={selectedStatus}
+            value={selectedCollection}
             onChange={(e) => {
-              setSelectedStatus(e.target.value);
+              setSelectedCollection(e.target.value);
               setPage(1);
             }}
+            aria-label="Filter by collection"
             className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
           >
-            <option value="all">All Statuses</option>
-            <option value="Active">Active (Storefront Visible)</option>
-            <option value="Draft">Draft (Hidden)</option>
-            <option value="Archived">Archived</option>
+            <option value="all">All Collections</option>
+            {(collections || []).map((col) => (
+              <option key={col.id || col.slug} value={col.slug}>
+                {col.name}
+              </option>
+            ))}
+          </select>
+
+          {/* Stock Filter */}
+          <select
+            value={selectedStock}
+            onChange={(e) => {
+              setSelectedStock(e.target.value);
+              setPage(1);
+            }}
+            aria-label="Filter by stock level"
+            className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
+          >
+            <option value="all">All Stock Levels</option>
+            <option value="in">In Stock</option>
+            <option value="low">Low Stock</option>
+            <option value="out">Out of Stock</option>
           </select>
 
           {/* Sort By */}
           <select
             value={sortBy}
             onChange={(e) => setSortBy(e.target.value)}
+            aria-label="Sort products"
             className="w-full px-3 py-2 text-xs bg-[#FAF7F5] border border-[#F0E6E5] rounded-xl focus:outline-none focus:border-[#8E3A59] text-[#2C272E]"
           >
             <option value="newest">Sort: Newest First</option>
@@ -286,22 +359,30 @@ export default function AdminProductList() {
               </thead>
               <tbody className="divide-y divide-[#F0E6E5]">
                 {paginatedProducts.map((p) => {
-                  const mainImage = p.images?.[0] || 'https://images.unsplash.com/photo-1632345031435-8727f6897d53?auto=format&fit=crop&w=300&q=80';
-                  const isStockLow = p.stock > 0 && p.stock <= 5;
-                  const isOut = p.stock === 0;
+                  const mainImage = p.images?.[0] || null;
+                  const threshold = Number(p.lowStockThreshold ?? 5);
+                  const stockQty = Number(p.stock ?? 0);
+                  const isStockLow = stockQty > 0 && stockQty <= threshold;
+                  const isOut = stockQty <= 0;
 
                   return (
                     <tr key={p.id} className="hover:bg-[#FAF7F5]/50 transition-colors">
                       {/* Product Name & SKU */}
                       <td className="py-3.5 px-4">
                         <div className="flex items-center gap-3">
-                          <img
-                            src={mainImage}
-                            alt={p.name}
-                            className="w-12 h-12 rounded-xl object-cover border border-[#F0E6E5] shrink-0"
-                          />
+                          {mainImage ? (
+                            <img
+                              src={mainImage}
+                              alt={p.name}
+                              className="w-12 h-12 rounded-xl object-cover border border-[#F0E6E5] shrink-0"
+                            />
+                          ) : (
+                            <div className="w-12 h-12 rounded-xl bg-[#FAF7F5] border border-[#F0E6E5] flex items-center justify-center text-[#A89FA4] shrink-0">
+                              <Package className="w-5 h-5" />
+                            </div>
+                          )}
                           <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-bold text-[#2C272E] truncate">
                                 {p.name}
                               </span>
@@ -311,19 +392,27 @@ export default function AdminProductList() {
                                 </span>
                               )}
                               {p.isBestseller && (
-                                <span className="text-[#8E3A59] text-[9px] font-bold px-1.5 py-0.2 rounded bg-[#8E3A59]/10">
+                                <span className="text-[#8E3A59] text-[9px] font-bold px-1.5 py-0.5 rounded bg-[#8E3A59]/10">
                                   BEST
                                 </span>
                               )}
+                              {p.isNew && (
+                                <span className="text-emerald-800 text-[9px] font-bold px-1.5 py-0.5 rounded bg-emerald-100">
+                                  NEW
+                                </span>
+                              )}
                             </div>
-                            <p className="text-[10px] text-[#A89FA4]">SKU: {p.sku}</p>
+                            <p className="text-[10px] text-[#7A7279]">SKU: {p.sku || '—'}</p>
                           </div>
                         </div>
                       </td>
 
                       {/* Category */}
-                      <td className="py-3.5 px-4 text-[#7A7279] capitalize">
-                        {p.categoryName || p.category || 'Press-On Nails'}
+                      <td className="py-3.5 px-4 text-[#7A7279]">
+                        <span className="capitalize block">{p.categoryName || p.category || 'Uncategorized'}</span>
+                        {p.collectionName && (
+                          <span className="text-[10px] text-[#8E3A59]">{p.collectionName}</span>
+                        )}
                       </td>
 
                       {/* Attributes */}
@@ -358,7 +447,7 @@ export default function AdminProductList() {
                               : 'bg-emerald-100 text-emerald-800'
                           }`}
                         >
-                          {isOut ? 'Sold Out' : `${p.stock} in stock`}
+                          {isOut ? 'Out of Stock' : `${stockQty} avail`}
                         </span>
                       </td>
 
@@ -379,7 +468,7 @@ export default function AdminProductList() {
 
                       {/* Actions */}
                       <td className="py-3.5 px-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
+                        <div className="flex items-center justify-end gap-1">
                           {/* Storefront View Link (if active) */}
                           {p.status === 'Active' && (
                             <Link
@@ -390,6 +479,22 @@ export default function AdminProductList() {
                             >
                               <ExternalLink className="w-3.5 h-3.5" />
                             </Link>
+                          )}
+
+                          {/* Quick Publish / Unpublish */}
+                          {p.status !== 'Archived' && (
+                            <button
+                              type="button"
+                              onClick={() => handleTogglePublish(p)}
+                              className={`p-1.5 rounded-xl cursor-pointer ${
+                                p.status === 'Active'
+                                  ? 'text-amber-700 hover:bg-amber-50'
+                                  : 'text-emerald-700 hover:bg-emerald-50'
+                              }`}
+                              title={p.status === 'Active' ? 'Unpublish to Draft' : 'Publish to Storefront'}
+                            >
+                              {p.status === 'Active' ? <FileEdit className="w-3.5 h-3.5" /> : <CheckCircle2 className="w-3.5 h-3.5" />}
+                            </button>
                           )}
 
                           {/* Edit */}
@@ -403,11 +508,12 @@ export default function AdminProductList() {
 
                           {/* Archive / Restore */}
                           <button
+                            type="button"
                             onClick={() => handleToggleArchive(p)}
                             className={`p-1.5 rounded-xl cursor-pointer ${
                               p.status === 'Archived'
                                 ? 'text-emerald-700 hover:bg-emerald-50'
-                                : 'text-amber-700 hover:bg-amber-50'
+                                : 'text-gray-600 hover:bg-gray-100'
                             }`}
                             title={p.status === 'Archived' ? 'Restore to Active' : 'Archive Product'}
                           >
@@ -416,6 +522,7 @@ export default function AdminProductList() {
 
                           {/* Delete */}
                           <button
+                            type="button"
                             onClick={() => setDeleteModal({ isOpen: true, product: p, isDeleting: false })}
                             className="p-1.5 rounded-xl text-red-600 hover:bg-red-50 cursor-pointer"
                             title="Permanently Delete"

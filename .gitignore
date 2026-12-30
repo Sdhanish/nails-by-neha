@@ -19,6 +19,7 @@ dist-ssr
 scratch/
 .chrome-debug/
 .chrome-temp/
+supabase/.temp/
 
 # Editor directories and files
 .vscode/*

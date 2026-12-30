@@ -59,7 +59,7 @@ export default function Footer() {
                 />
                 <button
                   type="submit"
-                  className="px-6 py-3 rounded-full bg-[#1E1A1D] hover:bg-[#E85D75] text-white text-xs font-medium tracking-[-0.01em] lowercase transition-all duration-200 cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
+                  className="px-6 py-3 rounded-full bg-[#1E1A1D] hover:bg-[#C43B55] text-white text-xs font-medium tracking-[-0.01em] lowercase transition-all duration-200 cursor-pointer shrink-0 flex items-center justify-center gap-1.5"
                 >
                   <span>subscribe</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -74,10 +74,10 @@ export default function Footer() {
           {/* Brand Col */}
           <div className="col-span-2 space-y-3.5">
             <Link to="/" className="inline-flex items-baseline gap-1.5 group select-none">
-              <span className="font-extrabold text-2xl tracking-[-0.04em] text-[#1E1A1D] group-hover:text-[#E85D75] transition-colors whitespace-nowrap lowercase">
+              <span className="font-extrabold text-2xl tracking-[-0.04em] text-[#1E1A1D] group-hover:text-[#C43B55] transition-colors whitespace-nowrap lowercase">
                 nails & lashes
               </span>
-              <span className="font-light text-2xl tracking-[-0.04em] text-[#6E6368] group-hover:text-[#E85D75] transition-colors whitespace-nowrap lowercase">
+              <span className="font-light text-2xl tracking-[-0.04em] text-[#6E6368] group-hover:text-[#C43B55] transition-colors whitespace-nowrap lowercase">
                 by neha
               </span>
             </Link>
@@ -85,21 +85,28 @@ export default function Footer() {
               {BRAND_CONFIG.shortDescription.toLowerCase()}
             </p>
 
+            {/* dhanish — 30-12-2026: Render contact lines only when configured to avoid empty placeholders */}
             <div className="pt-2 space-y-2 text-xs text-[#6E6368]">
-              <div className="flex items-center gap-2.5">
-                <MapPin className="w-4 h-4 text-[#E85D75] shrink-0" />
-                <span className="lowercase">{BRAND_CONFIG.contact.address.toLowerCase()}</span>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Mail className="w-4 h-4 text-[#E85D75] shrink-0" />
-                <a href={`mailto:${BRAND_CONFIG.contact.email}`} className="hover:text-[#E85D75] lowercase">
-                  {BRAND_CONFIG.contact.email}
-                </a>
-              </div>
-              <div className="flex items-center gap-2.5">
-                <Phone className="w-4 h-4 text-[#E85D75] shrink-0" />
-                <span>{BRAND_CONFIG.contact.phone}</span>
-              </div>
+              {BRAND_CONFIG.contact.address && (
+                <div className="flex items-center gap-2.5">
+                  <MapPin className="w-4 h-4 text-[#E85D75] shrink-0" />
+                  <span className="lowercase">{BRAND_CONFIG.contact.address.toLowerCase()}</span>
+                </div>
+              )}
+              {BRAND_CONFIG.contact.email && (
+                <div className="flex items-center gap-2.5">
+                  <Mail className="w-4 h-4 text-[#E85D75] shrink-0" />
+                  <a href={`mailto:${BRAND_CONFIG.contact.email}`} className="hover:text-[#C43B55] lowercase">
+                    {BRAND_CONFIG.contact.email}
+                  </a>
+                </div>
+              )}
+              {BRAND_CONFIG.contact.phone && (
+                <div className="flex items-center gap-2.5">
+                  <Phone className="w-4 h-4 text-[#E85D75] shrink-0" />
+                  <span>{BRAND_CONFIG.contact.phone}</span>
+                </div>
+              )}
             </div>
 
             {/* Social Link */}

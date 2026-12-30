@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, Link } from 'react-router-dom';
 import { useProducts } from '../context/ProductContext';
 import { CATEGORIES } from '../data/categories';
 import ProductCard from '../components/products/ProductCard';
@@ -15,7 +15,12 @@ import {
 import { useWishlist } from '../context/WishlistContext';
 
 export default function Shop() {
-  const { products: PRODUCTS, loading: productsLoading } = useProducts();
+  const {
+    products: PRODUCTS,
+    loading: productsLoading,
+    error: productsError,
+    refreshProducts,
+  } = useProducts();
   const [searchParams, setSearchParams] = useSearchParams();
   const { wishlist } = useWishlist();
 
@@ -52,11 +57,11 @@ export default function Shop() {
     if (searchParams.get('wishlist') === 'true') setWishlistOnly(true);
   }, [searchParams]);
 
-  // Filter options definitions
-  const shapes = ['Almond', 'Square', 'Oval', 'Coffin', 'Stiletto'];
+  // Filter options definitions aligned with Homepage discovery pills
+  const shapes = ['Almond', 'Oval', 'Square', 'Squoval', 'Coffin', 'Round', 'Stiletto'];
   const lengths = ['Short', 'Medium', 'Long'];
-  const finishes = ['Glossy', 'Matte', 'Chrome', 'Glitter', 'French', 'Nude'];
-  const occasions = ['Everyday', 'Wedding', 'Party', 'Office', 'Festive'];
+  const finishes = ['Glossy', 'Matte', 'Chrome', 'Cat Eye', 'French', 'Ombre', '3D', 'Minimal', 'Glitter'];
+  const occasions = ['Everyday', 'Party', 'Wedding', 'Date Night', 'Office'];
   const priceOptions = [
     { label: 'All Prices', value: 'all' },
     { label: 'Under ₹700', value: 'under-700' },
@@ -570,20 +575,80 @@ export default function Shop() {
 
         {/* Product Grid Area (3 cols on desktop, responsive) */}
         <div className="lg:col-span-3">
-          {filteredProducts.length === 0 ? (
+          {productsLoading ? (
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-4 sm:gap-6" aria-busy="true">
+              {[0, 1, 2, 3, 4, 5].map((idx) => (
+                <div
+                  key={idx}
+                  className="bg-white rounded-2xl sm:rounded-3xl border border-[#EDE4E6] overflow-hidden animate-pulse"
+                >
+                  <div className="aspect-4/5 bg-[#F8EEF0]" />
+                  <div className="p-4 space-y-2.5">
+                    <div className="h-3 w-1/3 bg-[#F8EEF0] rounded-full" />
+                    <div className="h-4 w-3/4 bg-[#EDE4E6] rounded-full" />
+                    <div className="h-4 w-1/4 bg-[#F8EEF0] rounded-full" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : productsError ? (
+            <div
+              role="alert"
+              className="bg-white rounded-3xl border border-[#E85D75]/30 p-10 text-center space-y-4"
+            >
+              <h3 className="font-display text-2xl font-semibold text-[#1E1A1D]">
+                Unable to load the collection
+              </h3>
+              <p className="text-xs text-[#6E6368] max-w-md mx-auto">{productsError}</p>
+              <button
+                type="button"
+                onClick={refreshProducts}
+                className="px-6 py-2.5 rounded-full bg-[#1E1A1D] hover:bg-[#C43B55] text-white text-xs font-semibold transition-colors cursor-pointer"
+              >
+                Try Again
+              </button>
+            </div>
+          ) : PRODUCTS.length === 0 ? (
+            <div className="bg-white rounded-3xl border border-[#EDE4E6] p-10 sm:p-14 text-center space-y-4">
+              <div className="w-14 h-14 rounded-full bg-[#F8EEF0] text-[#E85D75] flex items-center justify-center mx-auto">
+                <Sparkles className="w-7 h-7" />
+              </div>
+              <h3 className="font-display text-3xl font-semibold text-[#1E1A1D]">
+                Our Press-On Collection Is Arriving Soon
+              </h3>
+              <p className="text-xs sm:text-sm text-[#6E6368] max-w-md mx-auto leading-relaxed">
+                Handcrafted press-on nail sets will appear here automatically as soon as they are published from our studio. Meanwhile, preview shapes on your hand with our AI Nail Stylist.
+              </p>
+              <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+                <Link
+                  to="/ai-stylist"
+                  className="px-6 py-2.5 rounded-full bg-[#1E1A1D] hover:bg-[#C43B55] text-white text-xs font-semibold transition-colors"
+                >
+                  Try AI Nail Stylist
+                </Link>
+                <Link
+                  to="/custom-order"
+                  className="px-6 py-2.5 rounded-full border border-[#EDE4E6] bg-[#FAF7F5] hover:border-[#E85D75] text-[#1E1A1D] text-xs font-semibold transition-colors"
+                >
+                  Explore Custom Nails
+                </Link>
+              </div>
+            </div>
+          ) : filteredProducts.length === 0 ? (
             <div className="bg-white rounded-3xl border border-[#EDE4E6] p-12 text-center space-y-4">
               <div className="w-16 h-16 rounded-full bg-[#F8EEF0] text-[#E85D75] flex items-center justify-center mx-auto">
                 <Sparkles className="w-8 h-8 opacity-60" />
               </div>
-              <h3 className="font-serif text-2xl text-[#1E1A1D]">
+              <h3 className="font-display text-2xl font-semibold text-[#1E1A1D]">
                 No matching creations found
               </h3>
               <p className="text-xs text-[#6E6368] max-w-md mx-auto">
-                We couldn't find any press-on sets or accessories matching your exact combination of filters. Try clearing some selections.
+                We couldn&apos;t find any press-on sets matching your selected filters. Try clearing some selections.
               </p>
               <button
+                type="button"
                 onClick={resetFilters}
-                className="px-6 py-2.5 rounded-full bg-[#1E1A1D] hover:bg-[#E85D75] text-white text-xs font-semibold transition-colors inline-block"
+                className="px-6 py-2.5 rounded-full bg-[#1E1A1D] hover:bg-[#C43B55] text-white text-xs font-semibold transition-colors inline-block cursor-pointer"
               >
                 Clear All Filters
               </button>
