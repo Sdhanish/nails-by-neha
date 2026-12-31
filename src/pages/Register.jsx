@@ -3,11 +3,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate, Navigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import { isManagementProfile } from '../utils/rbac';
 import Breadcrumbs from '../components/common/Breadcrumbs';
+import GoogleSignInButton from '../components/auth/GoogleSignInButton';
 import { Sparkles, ArrowRight, AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 
 export default function Register() {
-  const { register, isAuthenticated, loading: authLoading } = useAuth();
+  const { register, signInWithGoogle, isAuthenticated, profile, loading: authLoading } = useAuth();
   const navigate = useNavigate();
 
   const [formData, setFormData] = useState({
@@ -18,12 +20,23 @@ export default function Register() {
   });
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [localError, setLocalError] = useState(null);
   const [confirmationMsg, setConfirmationMsg] = useState(null);
 
   if (!authLoading && isAuthenticated) {
-    return <Navigate to="/account" replace />;
+    return <Navigate to={isManagementProfile(profile) ? '/admin' : '/account'} replace />;
   }
+
+  const handleGoogleSignUp = async () => {
+    setLocalError(null);
+    setIsGoogleLoading(true);
+    const res = await signInWithGoogle('/login');
+    if (!res.success) {
+      setIsGoogleLoading(false);
+      setLocalError(res.error || 'Google sign-in could not be started.');
+    }
+  };
 
   const handleChange = (e) => {
     const { name, value } = e.target;
@@ -186,7 +199,7 @@ export default function Register() {
 
             <button
               type="submit"
-              disabled={isSubmitting}
+              disabled={isSubmitting || isGoogleLoading}
               className="w-full py-3.5 rounded-full bg-[#1E1A1D] hover:bg-[#C43B55] text-white font-semibold uppercase tracking-wider transition-all duration-200 cursor-pointer flex items-center justify-center gap-2 shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isSubmitting ? (
@@ -201,6 +214,22 @@ export default function Register() {
                 </>
               )}
             </button>
+
+            <div className="relative py-2">
+              <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                <div className="w-full border-t border-[#EDE4E6]" />
+              </div>
+              <div className="relative flex justify-center">
+                <span className="bg-white px-3 text-[11px] text-[#6E6368] uppercase tracking-wider">or</span>
+              </div>
+            </div>
+
+            <GoogleSignInButton
+              onClick={handleGoogleSignUp}
+              loading={isGoogleLoading}
+              disabled={isSubmitting}
+              label="Continue with Google"
+            />
           </form>
         )}
 

@@ -8,6 +8,49 @@ const AuthContext = createContext(null);
 
 const MANAGEMENT_ROLES = new Set(['manager', 'admin', 'super_admin']);
 
+// dhanish — 30-12-2026: Inspect only non-sensitive callback intent parameters synchronously
+// before Supabase clears the URL hash. Never reads, stores, or logs access_token/refresh_token.
+export function parseAuthCallbackIntent(hash = '', search = '') {
+  const hashParams = new URLSearchParams(String(hash).replace(/^#/, ''));
+  const searchParams = new URLSearchParams(String(search).replace(/^\?/, ''));
+  const type = (hashParams.get('type') || searchParams.get('type') || '').toLowerCase();
+  const errorCode = hashParams.get('error_code') || searchParams.get('error_code') || '';
+  const errorParam = hashParams.get('error') || searchParams.get('error') || '';
+  const errorDesc = hashParams.get('error_description') || searchParams.get('error_description') || '';
+
+  let callbackError = null;
+  let oauthError = null;
+
+  if (errorCode || errorParam) {
+    const isOtpLinkError =
+      errorCode === 'otp_expired' || type === 'invite' || type === 'recovery';
+
+    if (isOtpLinkError) {
+      callbackError =
+        errorCode === 'otp_expired'
+          ? 'This invitation or password reset link has expired or has already been used. Please request a new link.'
+          : errorDesc || 'This authentication link is invalid or has expired.';
+    } else {
+      oauthError =
+        errorParam === 'access_denied'
+          ? 'Google sign-in was cancelled. You can try again or sign in with your email and password.'
+          : errorDesc || 'Google sign-in could not be completed. Please try again.';
+    }
+  }
+
+  return {
+    isInvite: type === 'invite' && !callbackError && !oauthError,
+    isRecovery: type === 'recovery' && !callbackError && !oauthError,
+    callbackError,
+    oauthError,
+  };
+}
+
+const INITIAL_CALLBACK_INTENT =
+  typeof window !== 'undefined'
+    ? parseAuthCallbackIntent(window.location.hash, window.location.search)
+    : { isInvite: false, isRecovery: false, callbackError: null, oauthError: null };
+
 const mapAuthErrorMessage = (error, fallback = 'Authentication failed. Please try again.') => {
   const raw = (error?.message || '').toLowerCase();
   if (raw.includes('invalid login credentials')) {
@@ -24,6 +67,9 @@ const mapAuthErrorMessage = (error, fallback = 'Authentication failed. Please tr
   }
   if (raw.includes('password should be at least')) {
     return 'Password must be at least 6 characters long.';
+  }
+  if (raw.includes('provider is not enabled') || raw.includes('unsupported provider')) {
+    return 'Google sign-in is not enabled yet in Supabase Authentication settings.';
   }
   return error?.message || fallback;
 };
@@ -58,9 +104,11 @@ export const AuthProvider = ({ children }) => {
   const [profile, setProfile] = useState(null);
   const [profileMissing, setProfileMissing] = useState(false);
   const [isAccountInactive, setIsAccountInactive] = useState(false);
-  const [isPasswordRecovery, setIsPasswordRecovery] = useState(false);
+  const [isPasswordRecovery, setIsPasswordRecovery] = useState(INITIAL_CALLBACK_INTENT.isRecovery);
+  const [isInviteSetup, setIsInviteSetup] = useState(INITIAL_CALLBACK_INTENT.isInvite);
+  const [authCallbackError, setAuthCallbackError] = useState(INITIAL_CALLBACK_INTENT.callbackError);
   const [loading, setLoading] = useState(true);
-  const [authError, setAuthError] = useState(null);
+  const [authError, setAuthError] = useState(INITIAL_CALLBACK_INTENT.oauthError);
 
   // Guard against stale async profile responses overwriting a newer session
   const syncRequestIdRef = useRef(0);
@@ -145,6 +193,11 @@ export const AuthProvider = ({ children }) => {
 
     let isMounted = true;
 
+    // Clean any error hash/query from the URL bar without touching Supabase token handling
+    if ((INITIAL_CALLBACK_INTENT.callbackError || INITIAL_CALLBACK_INTENT.oauthError) && typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+
     supabase.auth
       .getSession()
       .then(({ data, error }) => {
@@ -165,8 +218,11 @@ export const AuthProvider = ({ children }) => {
 
       if (event === 'PASSWORD_RECOVERY') {
         setIsPasswordRecovery(true);
+        setIsInviteSetup(false);
+        setAuthCallbackError(null);
       } else if (event === 'SIGNED_OUT') {
         setIsPasswordRecovery(false);
+        setIsInviteSetup(false);
       }
 
       if (event === 'TOKEN_REFRESHED' && !nextSession) {
@@ -338,21 +394,49 @@ export const AuthProvider = ({ children }) => {
     }
 
     setIsPasswordRecovery(false);
-    addToast('Password updated successfully', 'success');
-    return { success: true };
-  };
+    setIsInviteSetup(false);
+    setAuthCallbackError(null);
 
-  // Prepared for Google OAuth once enabled in Supabase Dashboard
-  const signInWithGoogle = async (redirectPath = '/account') => {
-    setAuthError(null);
-    if (!isSupabaseConfigured() || !supabase) {
-      return { success: false, error: 'Authentication service is not configured.' };
+    // Refresh & verify the authenticated session and user profile before redirecting
+    let verifiedProfile = profile;
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      if (sessionData?.session?.user) {
+        const synced = await syncSessionAndProfile(sessionData.session, { retries: 3 });
+        if (synced?.inactive) {
+          return {
+            success: false,
+            error: 'Your password was updated, but your account is currently inactive.',
+          };
+        }
+        verifiedProfile = synced?.profile || verifiedProfile;
+      }
+    } catch {
+      // keep existing verified profile if session re-fetch transiently fails
     }
 
+    addToast('Password updated successfully', 'success');
+    return { success: true, profile: verifiedProfile };
+  };
+
+  // Google OAuth via Supabase Auth; routes through /login (or /admin/login) so role-aware redirects apply
+  const signInWithGoogle = async (redirectPath = '/login') => {
+    setAuthError(null);
+    setIsAccountInactive(false);
+    if (!isSupabaseConfigured() || !supabase) {
+      const msg = 'Authentication service is not configured.';
+      setAuthError(msg);
+      return { success: false, error: msg };
+    }
+
+    const safePath = redirectPath.startsWith('/') ? redirectPath : '/login';
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}${redirectPath}`,
+        redirectTo: `${window.location.origin}${safePath}`,
+        queryParams: {
+          prompt: 'select_account',
+        },
       },
     });
 
@@ -367,6 +451,8 @@ export const AuthProvider = ({ children }) => {
   const logout = async () => {
     setAuthError(null);
     setIsPasswordRecovery(false);
+    setIsInviteSetup(false);
+    setAuthCallbackError(null);
     if (supabase) {
       try {
         await supabase.auth.signOut();
@@ -448,6 +534,9 @@ export const AuthProvider = ({ children }) => {
         profileMissing,
         isAccountInactive,
         isPasswordRecovery,
+        isInviteSetup,
+        authCallbackError,
+        clearAuthCallbackError: () => setAuthCallbackError(null),
         loading,
         authError,
         setAuthError,

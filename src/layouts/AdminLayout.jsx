@@ -6,6 +6,10 @@ import {
   Package,
   PlusCircle,
   Boxes,
+  ClipboardList,
+  CreditCard,
+  Scissors,
+  Users,
   LogOut,
   ExternalLink,
   Menu,
@@ -56,6 +60,30 @@ export default function AdminLayout() {
       path: '/admin/inventory',
       icon: Boxes,
       permission: MANAGER_PERMISSIONS.MANAGE_INVENTORY,
+    },
+    {
+      name: 'Orders',
+      path: '/admin/orders',
+      icon: ClipboardList,
+      permission: MANAGER_PERMISSIONS.MANAGE_ORDERS,
+    },
+    {
+      name: 'Payments & Refunds',
+      path: '/admin/payments',
+      icon: CreditCard,
+      permission: MANAGER_PERMISSIONS.VIEW_PAYMENTS,
+    },
+    {
+      name: 'Studio Services',
+      path: '/admin/services',
+      icon: Scissors,
+      permission: MANAGER_PERMISSIONS.MANAGE_SERVICES,
+    },
+    {
+      name: 'Staff & Schedules',
+      path: '/admin/staff',
+      icon: Users,
+      permission: MANAGER_PERMISSIONS.MANAGE_STAFF_SCHEDULES,
     },
     ...(isSuperAdmin
       ? [

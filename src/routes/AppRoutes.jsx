@@ -1,9 +1,10 @@
-import React, { Suspense, lazy } from 'react';
-import { Routes, Route } from 'react-router-dom';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Routes, Route, useLocation, useNavigate } from 'react-router-dom';
 import StorefrontLayout from '../layouts/StorefrontLayout';
 import ProtectedAdminRoute from '../components/admin/ProtectedAdminRoute';
 import ProtectedCustomerRoute from '../components/auth/ProtectedCustomerRoute';
 import RouteLoadingFallback from '../components/common/RouteLoadingFallback';
+import { useAuth } from '../context/AuthContext';
 import { MANAGER_PERMISSIONS, ROLES } from '../utils/rbac';
 
 // Keep Home eager for fast initial LCP
@@ -38,6 +39,10 @@ const AdminOverview = lazy(() => import('../pages/admin/AdminOverview'));
 const AdminProductList = lazy(() => import('../pages/admin/AdminProductList'));
 const AdminProductForm = lazy(() => import('../pages/admin/AdminProductForm'));
 const AdminInventory = lazy(() => import('../pages/admin/AdminInventory'));
+const AdminOrders = lazy(() => import('../pages/admin/AdminOrders'));
+const AdminPayments = lazy(() => import('../pages/admin/AdminPayments'));
+const AdminServices = lazy(() => import('../pages/admin/AdminServices'));
+const AdminStaff = lazy(() => import('../pages/admin/AdminStaff'));
 const AdminRoleManagement = lazy(() => import('../pages/admin/AdminRoleManagement'));
 
 /**
@@ -46,9 +51,25 @@ const AdminRoleManagement = lazy(() => import('../pages/admin/AdminRoleManagemen
  * Customer:   /account/profile, /account/addresses, /account/bookings (canonical), /account/custom-requests, /account/custom-requests/:id, /account/payments, /account/notifications
  * Management: /admin/categories, /admin/orders, /admin/custom-requests, /admin/services, /admin/appointments, /admin/staff, /admin/customers, /admin/payments, /admin/reports, /admin/permissions, /admin/settings
  */
+// dhanish — 30-12-2026: Route Supabase invite, password recovery, and expired-link callbacks to /reset-password
+function AuthCallbackRedirect() {
+  const { isInviteSetup, isPasswordRecovery, authCallbackError } = useAuth();
+  const location = useLocation();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    if ((isInviteSetup || isPasswordRecovery || authCallbackError) && location.pathname !== '/reset-password') {
+      navigate('/reset-password', { replace: true });
+    }
+  }, [isInviteSetup, isPasswordRecovery, authCallbackError, location.pathname, navigate]);
+
+  return null;
+}
+
 export default function AppRoutes() {
   return (
     <Suspense fallback={<RouteLoadingFallback />}>
+      <AuthCallbackRedirect />
       <Routes>
         {/* 1. MANAGEMENT ROUTES (Lazy-loaded & Protected) */}
         <Route path="/admin/login" element={<AdminLogin />} />
@@ -90,6 +111,38 @@ export default function AppRoutes() {
             element={
               <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_INVENTORY}>
                 <AdminInventory />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="orders"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_ORDERS}>
+                <AdminOrders />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="payments"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.VIEW_PAYMENTS}>
+                <AdminPayments />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="services"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_SERVICES}>
+                <AdminServices />
+              </ProtectedAdminRoute>
+            }
+          />
+          <Route
+            path="staff"
+            element={
+              <ProtectedAdminRoute requiredPermission={MANAGER_PERMISSIONS.MANAGE_STAFF_SCHEDULES}>
+                <AdminStaff />
               </ProtectedAdminRoute>
             }
           />

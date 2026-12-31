@@ -3,6 +3,8 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation, Link, Navigate } from 'react-router-dom';
 import { useAdminAuth } from '../../context/AdminAuthContext';
+import { useAuth } from '../../context/AuthContext';
+import GoogleSignInButton from '../../components/auth/GoogleSignInButton';
 import { Lock, Mail, AlertCircle, ArrowRight, ShieldCheck, Eye, EyeOff } from 'lucide-react';
 import { isSupabaseConfigured } from '../../services/supabase';
 
@@ -10,10 +12,12 @@ export default function AdminLogin() {
   const navigate = useNavigate();
   const location = useLocation();
   const { login, isAdminAuthenticated, loading, authError } = useAdminAuth();
+  const { signInWithGoogle, isAuthenticated: isBaseAuthenticated, authError: baseAuthError } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [isGoogleLoading, setIsGoogleLoading] = useState(false);
   const [localError, setLocalError] = useState(null);
 
   const from = location.state?.from?.pathname || '/admin';
@@ -21,6 +25,21 @@ export default function AdminLogin() {
   if (!loading && isAdminAuthenticated) {
     return <Navigate to={from} replace />;
   }
+
+  const unauthorizedAccountMessage =
+    !loading && isBaseAuthenticated && !isAdminAuthenticated
+      ? 'Access denied: The signed-in account does not have active management privileges.'
+      : null;
+
+  const handleGoogleSignIn = async () => {
+    setLocalError(null);
+    setIsGoogleLoading(true);
+    const res = await signInWithGoogle('/admin/login');
+    if (!res.success) {
+      setIsGoogleLoading(false);
+      setLocalError(res.error || 'Google sign-in could not be started.');
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -64,13 +83,13 @@ export default function AdminLogin() {
             </span>
           </div>
 
-          {(localError || authError) && (
+          {(localError || authError || baseAuthError || unauthorizedAccountMessage) && (
             <div
               role="alert"
               className="p-3 rounded-2xl bg-[#FFF1F2] border border-[#E85D75]/30 text-[#BE123C] text-xs flex items-start gap-2"
             >
               <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{localError || authError}</span>
+              <span>{localError || authError || baseAuthError || unauthorizedAccountMessage}</span>
             </div>
           )}
 
@@ -127,7 +146,7 @@ export default function AdminLogin() {
 
             <button
               type="submit"
-              disabled={loading || !isSupabaseConfigured()}
+              disabled={loading || isGoogleLoading || !isSupabaseConfigured()}
               className="w-full py-3 px-4 rounded-2xl text-xs font-bold text-white bg-[#8E3A59] hover:bg-[#742E48] transition-all flex items-center justify-center gap-2 cursor-pointer shadow-sm disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {loading ? (
@@ -142,6 +161,23 @@ export default function AdminLogin() {
                 </>
               )}
             </button>
+
+            <div className="relative py-2">
+              <div className="absolute inset-0 flex items-center" aria-hidden="true">
+                <div className="w-full border-t border-[#F0E6E5]" />
+              </div>
+              <div className="relative flex justify-center">
+                <span className="bg-white px-3 text-[11px] text-[#7A7279] uppercase tracking-wider">or</span>
+              </div>
+            </div>
+
+            <GoogleSignInButton
+              onClick={handleGoogleSignIn}
+              loading={isGoogleLoading}
+              disabled={loading || !isSupabaseConfigured()}
+              label="Sign in with Google"
+              className="rounded-2xl"
+            />
           </form>
 
           <div className="text-center pt-2 border-t border-[#F0E6E5]">
